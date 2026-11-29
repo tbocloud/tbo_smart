@@ -40,6 +40,8 @@ TRACKING = (
 	"decided_by_email",
 	"decided_by_designation",
 	"decline_reason",
+	"accepted_by_user",
+	"acceptance_note",
 )
 
 
@@ -148,7 +150,17 @@ def payload(doc) -> dict:
 		# a revision made after the client asked for changes: what they asked
 		"changes_asked": p.changes_asked(doc),
 		"tracking": {field: doc.get(field) for field in TRACKING},
+		"accepted_by": frappe.utils.get_fullname(doc.accepted_by_user) if doc.accepted_by_user else None,
 		"can_write": can_write,
+		# the client said yes outside the page: a person may record it (steps.mark_accepted)
+		"can_mark_accepted": bool(
+			can_write
+			and spec.name == kinds.PROPOSAL
+			and doc.status in p.WITH_CLIENT
+			and cint(doc.is_latest)
+			and not steps.closed_reason(doc.lead)
+			and steps.can_steer(doc.lead)
+		),
 		"send_blockers": p.send_blockers(doc) if can_write else [],
 		"share_blockers": p.send_blockers(doc, by_email=False) if can_write else [],
 		# the AI's cost, for the people who set prices and presets
@@ -371,6 +383,23 @@ def mark_sent_outside(
 	with acting_as(acting_user):
 		p.require_proposals()
 		steps.mark_sent_outside(lead, document_type, filename, media.decode(content), note)
+		return documents.chain(lead)
+
+
+@frappe.whitelist(methods=["POST"])
+def mark_accepted(
+	lead: str,
+	note: str,
+	document_type: str = kinds.PROPOSAL,
+	acting_user: str | None = None,
+) -> dict:
+	"""The client accepted the proposal outside its page (by email, on a call, a signed copy):
+	how, in a few words (required). Sent from here, it is Accepted as if the client had pressed
+	Accept; sent outside, the step shows Accepted outside. Either way the lead moves on as an
+	acceptance moves it. Who may as for skip_steps. Returns the chain."""
+	with acting_as(acting_user):
+		p.require_proposals()
+		steps.mark_accepted(lead, document_type, note)
 		return documents.chain(lead)
 
 

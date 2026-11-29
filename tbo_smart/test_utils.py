@@ -1862,6 +1862,16 @@ def mark_hub_sent_outside(
 	)
 
 
+def mark_hub_accepted(
+	lead: str, acting_user: str, note: str = "Accepted by email on 27 Nov", document_type: str = "Proposal"
+) -> dict:
+	"""Mark the lead's proposal accepted for the client through hub_proposals.mark_accepted;
+	returns the chain."""
+	from tbo_smart.api import hub_proposals
+
+	return hub_proposals.mark_accepted(lead, note, document_type, acting_user=acting_user)
+
+
 def make_hub_document_from_lead(lead: str, document_type: str, acting_user: str) -> str:
 	"""A step's document made straight from the lead (no accepted document before it) through
 	hub_proposals.create_document; returns its name."""

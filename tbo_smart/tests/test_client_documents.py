@@ -53,6 +53,7 @@ from tbo_smart.test_utils import (
 	make_sent_proposal,
 	make_signed_agreement,
 	make_user,
+	mark_hub_accepted,
 	mark_hub_sent_outside,
 	mock_ai,
 	price_hub_proposal,
@@ -1217,6 +1218,81 @@ class TestFlexibleChain(ClientDocumentTestCase):
 		self.assertIsNone(self.step(chain, kinds.PROPOSAL)["skipped"])
 		self.assertEqual(chain["next"]["action"], "create_proposal")
 		self.assertTrue(frappe.db.exists("File", sent["file"]))
+
+	def test_a_proposal_sent_from_here_marked_accepted(self):
+		enable_lead_pipeline()
+		self.addCleanup(disable_lead_pipeline)
+		# not sent yet: nothing to accept
+		self.assertNotIn("mark_accepted", self.step(self.chain(BDE), kinds.PROPOSAL)["actions"])
+		with self.assertRaisesRegex(frappe.ValidationError, "Send the proposal first"):
+			mark_hub_accepted(self.lead, BDE)
+		proposal, _token = make_sent_proposal(self.lead, BDE, TEMPLATE, SERVICE)
+		self.assertIn("mark_accepted", self.step(self.chain(BDE), kinds.PROPOSAL)["actions"])
+		self.assertTrue(hub.get_proposal(proposal, acting_user=BDE)["can_mark_accepted"])
+		# how is required; a BD assigned to the lead may not
+		with self.assertRaisesRegex(frappe.ValidationError, "Say how the client accepted"):
+			mark_hub_accepted(self.lead, BDE, note=" ")
+		assign_lead_to(self.lead, OTHER_BDE)
+		self.assertRaises(frappe.PermissionError, mark_hub_accepted, self.lead, OTHER_BDE)
+		self.assertFalse(hub.get_proposal(proposal, acting_user=OTHER_BDE)["can_mark_accepted"])
+
+		with patch("frappe.enqueue") as enqueue:
+			chain = mark_hub_accepted(self.lead, BDE, note="Director said yes on the call")
+		step = self.step(chain, kinds.PROPOSAL)
+		self.assertEqual((step["status"], step["done"]), (p.ACCEPTED, True))
+		self.assertNotIn("mark_accepted", step["actions"])
+		row = frappe.db.get_value(
+			p.DOCTYPE,
+			proposal,
+			["decided_by_name", "decided_by_email", "accepted_by_user", "acceptance_note"],
+			as_dict=True,
+		)
+		self.assertEqual(
+			(row.decided_by_name, row.decided_by_email, row.accepted_by_user, row.acceptance_note),
+			("Asha Menon", None, BDE, "Director said yes on the call"),
+		)
+		self.assertTrue(hub.get_proposal(proposal, acting_user=BDE)["accepted_by"])
+		# as the client's Accept: the quotation accepted, the lead won, the next one prepared
+		quotation = frappe.db.get_value(p.DOCTYPE, proposal, "quotation")
+		self.assertEqual(frappe.db.get_value("Quotation", quotation, "tbo_quote_status"), q.ACCEPTED)
+		self.assertEqual(frappe.db.get_value("Lead", self.lead, "tbo_stage"), CLOSED_WON)
+		self.assertIn(
+			("tbo_smart.lead_pipeline.client_documents.after_decision", proposal, True),
+			[
+				(c.args[0] if c.args else None, c.kwargs.get("name"), c.kwargs.get("accepted"))
+				for c in enqueue.call_args_list
+			],
+		)
+		self.assertTrue(self.said("%marked the proposal%accepted: Director said yes on the call"))
+		with self.assertRaisesRegex(frappe.ValidationError, "already accepted"):
+			mark_hub_accepted(self.lead, BDE)
+
+	def test_a_proposal_sent_outside_marked_accepted(self):
+		enable_lead_pipeline()
+		self.addCleanup(disable_lead_pipeline)
+		sent = mark_hub_sent_outside(self.lead, BDE)
+		self.assertIn("mark_accepted", self.step(sent, kinds.PROPOSAL)["actions"])
+		file = self.step(sent, kinds.PROPOSAL)["skipped"]["file"]
+
+		chain = mark_hub_accepted(self.lead, BDE, note="Signed copy came back by email")
+		step = self.step(chain, kinds.PROPOSAL)
+		self.assertEqual((step["status"], step["done"]), ("Accepted outside", True))
+		self.assertEqual(
+			(step["skipped"]["reason"], step["skipped"]["file"]), ("Signed copy came back by email", file)
+		)
+		# accepted stays: no undo, no second time, no sending outside again
+		self.assertFalse({"bring_back", "mark_accepted", "send_outside"} & set(step["actions"]))
+		with self.assertRaisesRegex(frappe.ValidationError, "can't be undone"):
+			hub.bring_back_step(self.lead, kinds.PROPOSAL, acting_user=BDE)
+		with self.assertRaisesRegex(frappe.ValidationError, "already accepted"):
+			mark_hub_accepted(self.lead, BDE)
+		# the lead is won and the chain carries on to the agreement, made from the lead
+		self.assertEqual(frappe.db.get_value("Lead", self.lead, "tbo_stage"), CLOSED_WON)
+		self.assertEqual(
+			(chain["next"]["action"], chain["next"]["document_type"], chain["next"]["source"]),
+			("create", kinds.WORK_ORDER, None),
+		)
+		self.assertTrue(self.said("%marked the proposal accepted: Signed copy came back by email"))
 
 	def test_who_may_skip_and_work_out_of_order(self):
 		make_user(MANAGER, ["Sales User", "Sales Manager"])

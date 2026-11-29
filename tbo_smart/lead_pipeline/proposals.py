@@ -81,6 +81,8 @@ TRACKING_FIELDS = (
 	"decided_by_email",
 	"decided_by_designation",
 	"decline_reason",
+	"accepted_by_user",
+	"acceptance_note",
 	"ready_on",
 	"questions_token",
 	"questions_sent_on",
@@ -1374,22 +1376,80 @@ def decide(
 		"decided_by_designation": (designation or None) if accept else None,
 		"decline_reason": None if accept else (clean(reason, MAX_REASON) or None),
 	}
+	who = name or email_address or client_name(doc)
+	noun = kinds.words(spec.name)["noun"]
+	record_decision(doc, spec, accept, values, decision_line(spec, accept, who, noun, doc))
+
+
+def record_decision(doc, spec, accept: bool, values: dict, line: str) -> None:
+	"""Save the answer, move the pipeline for a priced document, say it on the lead, and queue the
+	next document as a draft (accepted) or the revision (changes asked), made in the background as
+	the lead's owner once this answer is saved."""
 	frappe.db.set_value(DOCTYPE, doc.name, values)
 	doc.update(values)
 	with as_system():
 		if spec.priced:
 			move_pipeline(doc, accept)
-		who = name or email_address or client_name(doc)
-		noun = kinds.words(spec.name)["noun"]
-		tell_owner(doc, decision_line(spec, accept, who, noun, doc))
-	# the next document as a draft (accepted), or the revision (changes asked), made in the
-	# background as the lead's owner once this answer is saved
+	if frappe.session.user == "Guest":
+		with as_system():
+			tell_owner(doc, line)
+	else:
+		# a person recorded it: the owner hears unless it was them
+		tell_owner(doc, line)
 	frappe.enqueue(
 		"tbo_smart.lead_pipeline.client_documents.after_decision",
 		name=doc.name,
 		accepted=accept,
 		enqueue_after_commit=True,
 	)
+
+
+def accept_for_client(doc, note: str) -> None:
+	"""The client accepted the proposal outside its page (by email, on a call, a signed copy) and a
+	person records it, saying how (required): it is Accepted as if the client had pressed Accept,
+	with the same pipeline move (its quotation Accepted, or the lead Closed – Won) and the next
+	document prepared. Who may as for skipping a step (the caller checks); refused once decided,
+	for an older version, past its validity or its price. Accepted stays: only a revision changes
+	it."""
+	if kinds.of(doc).name != kinds.PROPOSAL:
+		frappe.throw(_("Only a proposal can be marked accepted here."))
+	note = clean(note, MAX_REASON)
+	if not note:
+		frappe.throw(_("Say how the client accepted, in a few words."))
+	locked = frappe.db.get_value(
+		DOCTYPE, doc.name, ["status", "is_latest", "valid_till", "quotation"], as_dict=True, for_update=True
+	)
+	doc.update(locked)
+	if locked.status == ACCEPTED:
+		frappe.throw(_("This proposal is already accepted."))
+	if locked.status not in WITH_CLIENT:
+		frappe.throw(
+			_("Only a proposal that was sent can be marked accepted. This one is {0}.").format(
+				_(locked.status).lower()
+			)
+		)
+	if not cint(locked.is_latest):
+		frappe.throw(_("This is an older version. Open the latest one to mark it accepted."))
+	if locked.valid_till and getdate(locked.valid_till) < getdate(today()):
+		frappe.throw(_("This proposal has expired. Revise it and send the new version."))
+	spec = kinds.of(doc)
+	if spec.priced and price_unavailable(doc):
+		frappe.throw(_("The price in this proposal is no longer valid. Revise it and send the new version."))
+	values = {
+		"status": ACCEPTED,
+		"decided_on": now_datetime(),
+		# the person the proposal is for, as the page would have asked them
+		"decided_by_name": contact_name(doc) or client_name(doc),
+		"decided_by_email": None,
+		"decided_by_designation": None,
+		"decline_reason": None,
+		"accepted_by_user": frappe.session.user,
+		"acceptance_note": note,
+	}
+	line = _("{0} marked the proposal {1} accepted: {2}").format(
+		frappe.utils.get_fullname(frappe.session.user), doc.title, note
+	)
+	record_decision(doc, spec, True, values, line)
 
 
 def decision_line(spec, accept: bool, who: str, noun: str, doc) -> str:
