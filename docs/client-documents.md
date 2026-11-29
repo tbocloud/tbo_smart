@@ -1,4 +1,4 @@
-# Client documents after the proposal (living spec, v1.8)
+# Client documents after the proposal (living spec, v1.9)
 
 **Status:** built 2026-10-19/20 (the owner's sales-to-delivery chain of 2026-10-19) in five
 steps: (1) the **Quotation** and the **Project Agreement / Work Order**, (2) the **BRD** with its
@@ -358,7 +358,7 @@ for the acting user:
 {steps: [{document_type, label, name, title, document_status, status, status_label (Signed for
   an accepted agreement; Skipped / Not used), done, view_count, quotation_status, url? (the
   project), skipped: null | {status, reason, by, by_name, on}, implicit?, wanted,
-  actions: [open, create, send_outside, skip, bring_back], source, prefill, in_order,
+  actions: [open, create, send_outside, mark_accepted, skip, bring_back], source, prefill, in_order,
   create_refused}],
  next: null | {action: "create_proposal" | "create" | "open" | "create_project" | "uat",
   document_type, label, source (create: the accepted document to make it from, null: the lead;
@@ -413,8 +413,23 @@ The chain suggests the next step; nothing is hard-locked.
   Bring back undoes it
   (the file stays on the lead); sending a proposal from here later clears it, as it clears a
   skip.
+- **Accepted outside the page** (`mark_accepted(lead, note)`, the owner's request of 2026-11-28):
+  the client said yes by email, on a call or on a signed copy, so nobody pressed Accept on the
+  page. The lead's owner, a head or a manager (as for a skip) records it with **how the client
+  accepted, required**. The step offers it as `mark_accepted` while the proposal is with the
+  client (Sent or Viewed, the latest version) or sent outside. Sent from here, the proposal is
+  **Accepted** exactly as the client's Accept makes it (`proposals.accept_for_client`: its
+  quotation Accepted, or the lead Closed – Won, and the next document prepared as a draft), with
+  `decided_by_name` the lead's contact (or company), no email, and `accepted_by_user` and
+  `acceptance_note` saying who recorded it and how; the same refusals as the client meets (already
+  decided, an older version, past its validity or its price), in staff words. Sent outside, the
+  step shows **Accepted outside** (the file kept, the note as its reason), counts as done, the
+  chain moves on with the next document made from the lead, and the lead moves to **Closed –
+  Won** (a move forward only, with the pipeline on). The owner is told either way. Accepted
+  stays: neither is brought back, and sending a proposal from here later doesn't clear it.
 - **Bring back** (`bring_back_step`): a skipped, not-used or sent-outside step is wanted again (`wanted`; it
-  is no longer taken as not used) and becomes the next step when it is the first left.
+  is no longer taken as not used) and becomes the next step when it is the first left. Accepted
+  outside isn't brought back ("…is accepted. That can't be undone.").
 - **Who:** the lead's owner, a head of its department, or a manager (Sales Manager, System
   Manager) may skip, bring back and work out of order (`can_steer`); anyone else who may write
   the lead (a BD assigned to it) makes only the next step. A BD steers only their own leads.
@@ -424,7 +439,7 @@ The chain suggests the next step; nothing is hard-locked.
   carries on (accepting the proposal is what wins it).
 - **Stored with the chain:** each skipped, not-used or brought-back step is a **TBO Lead Document
   Step** (`lead`, `document_type` (a type, Project, UAT), `status` Skipped / Not used / Sent outside /
-  blank, `reason`, `file` (sent outside: the lead's File that went), `set_by`, `set_on`), one per lead and step, read by the mobile app and the reports
+  Accepted outside / blank, `reason`, `file` (sent or accepted outside: the lead's File that went), `set_by`, `set_on`), one per lead and step, read by the mobile app and the reports
   (its lead decides who reads it, as for proposals; it is written only through this API, and
   changing one is a change in the hub's lead feed). Its Project row also carries the **project
   made straight from the lead** (`hub_project`, `hub_project_url`) and its UAT (`uat_status`,
@@ -519,11 +534,19 @@ with the client; a BD assigned to the lead can't skip or work out of order, a ma
 lead moves nothing; a proposal sent outside the system (helper `mark_hub_sent_outside`: the
 file required, the proposal only, not for a BD assigned to the lead; the step Sent outside with
 the note and the file on the lead, the chain on to the agreement, the lead at Proposal Sent, the
-owner told, not again and not skipped; brought back, the file stays); the Quotation made as a draft when the proposal is accepted (once), the
+owner told, not again and not skipped; brought back, the file stays); a proposal accepted outside
+its page (helper `mark_hub_accepted`): refused before it is sent, without a note and for a BD
+assigned to the lead; sent from here, Accepted with who marked it and how, its quotation Accepted
+and the lead won, the agreement prepared, not again; sent outside, the step Accepted outside and
+done with its file, the lead won, the chain on to the agreement, not brought back; the Quotation made as a draft when the proposal is accepted (once), the
 agreement prepared while the proposal is the quotation; changes asked make the revision with the
 reason, and the client's page says the update follows.
 
 ## Changelog
+
+- **v1.9 (2026-11-28):** a proposal accepted outside its page (§9.1): `mark_accepted`, with how
+  the client accepted required; the step's status **Accepted outside**; the proposal's
+  `accepted_by_user` and `acceptance_note`.
 
 - **v1.8 (2026-11-27):** the Proposal step is never skipped or not used (Proposal before Won,
   §9.1); the step's actions offer `send_outside`.

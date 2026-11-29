@@ -404,10 +404,10 @@ def chain(lead: str) -> dict:
 	{steps, next, blocked, can_steer, note}. `steps` has each switched-on type in order
 	(Proposal → Quotation → Project Agreement → … or Proposal → Project Agreement → … while the
 	proposal is the quotation), then the Project and the UAT sign-off, each with its document's
-	status, or Skipped / Not used (who, when, why), and what the person may do with it
-	(`actions`: open, create, skip, bring_back). `next` is the one primary action: the first step
-	still to do, after any steps skipped or not used. `blocked` says why nothing moves on a lost
-	lead."""
+	status, or Skipped / Not used / Sent or Accepted outside (who, when, why), and what the person
+	may do with it (`actions`: open, create, skip, send_outside, mark_accepted, bring_back). `next`
+	is the one primary action: the first step still to do, after any steps skipped or not used.
+	`blocked` says why nothing moves on a lost lead."""
 	rules = kinds.chain_for(lead)
 	recorded = steps.rows(lead)
 	found = []
@@ -461,11 +461,13 @@ def document_step(spec, row, recorded) -> dict:
 
 
 def skipped_values(skipped: dict) -> dict:
+	"""A step a person settled: skipped, not used or sent outside is not done; a proposal sent
+	outside and then accepted is (the next document is made from the lead)."""
 	return {
 		"status": skipped["status"],
 		"status_label": _(skipped["status"]),
 		"skipped": skipped,
-		"done": False,
+		"done": skipped["status"] == steps.ACCEPTED_OUTSIDE,
 	}
 
 
@@ -635,13 +637,15 @@ def add_actions(found: list[dict], index: int, action: dict | None, may_write: b
 	elif not may_write:
 		step["create_refused"] = _("You can't change this lead's documents.")
 	if may_write and may_steer:
-		if step["skipped"]:
+		if step["skipped"] and step["skipped"]["status"] in steps.UNDOABLE:
 			actions.append("bring_back")
 		elif not steps.skip_refused(step):
 			if kind in steps.SENDS_OUTSIDE:
 				actions.append("send_outside")
 			if not steps.never_skipped(kind):
 				actions.append("skip")
+		if kind in steps.SENDS_OUTSIDE and not steps.accept_refused(step):
+			actions.append("mark_accepted")
 	step["actions"] = actions
 
 

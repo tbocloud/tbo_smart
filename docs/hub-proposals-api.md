@@ -1,4 +1,4 @@
-# Hub proposals API (`tbo_smart.api.hub_proposals`), v3.2
+# Hub proposals API (`tbo_smart.api.hub_proposals`), v3.3
 
 **Status:** built 2026-10-19. The TBO Support hub's proposal builder (tbocloud/helpdesk
 `docs/proposals.md`) calls these. What proposals are and do: `proposals.md`; the documents after
@@ -32,7 +32,8 @@ otherwise) and count against the day's limit (417 "Today's AI proposal runs are 
 | `get_document_chain` | GET | `lead`, `acting_user` | `Chain` |
 | `skip_steps` | POST | `lead`, `document_types` (JSON list of steps: the types, `Project`, `UAT`), `reason` (required, up to 500), `status?` (`Skipped`, the default, or `Not used`), `acting_user` | `Chain` (`client-documents.md` §9.1) |
 | `mark_sent_outside` | POST | `lead`, `filename`, `content` (base64, required: the file that went; the lead files' types and 10 MB), `note?` (up to 500), `document_type?` (`Proposal`, the only one), `acting_user` | `Chain` (the step Sent outside; the file on the lead; the lead at Proposal Sent) |
-| `bring_back_step` | POST | `lead`, `document_type`, `acting_user` | `Chain` (the step wanted again; undoes Skipped, Not used or Sent outside) |
+| `mark_accepted` | POST | `lead`, `note` (required, up to 500: how the client accepted), `document_type?` (`Proposal`, the only one), `acting_user` | `Chain` (sent from here: the proposal Accepted, as the client's Accept does; sent outside: the step Accepted outside, the lead at Closed – Won) |
+| `bring_back_step` | POST | `lead`, `document_type`, `acting_user` | `Chain` (the step wanted again; undoes Skipped, Not used or Sent outside, never Accepted outside) |
 | `get_project_plan` | GET | `name` (an approved plan), `acting_user` | `{plan, lead, client, project_name, solution_type, start, end, hub_project, phases: [{phase, start, end, tasks: [{subject, start, end, milestone}]}]}` (417 while not approved or undated) |
 | `get_accepted_proposal` | GET | `name` (an accepted, latest proposal of a Content / Digital Marketing lead), `acting_user` | `{proposal, lead, lead_name, client, customer (the ERPNext Customer made from the lead, else null), tbo_lead_type, tbo_department, project_name, solution_type, start, end, months: [{month 1-6, start, end}], roadmap (the accepted 6-Month Roadmap text), deliverables (the accepted Deliverables text), hub_project}` (417 while not accepted or not that kind of proposal). `start` is the proposal's `start_date`, else the day it was accepted; `end` is six months later less a day |
 | `link_project` | POST | `lead`, `project`, `plan?` (the approved plan of an ERP / Software lead) or `proposal?` (the accepted strategy proposal of a Content / Digital Marketing lead), not both; neither: a project made straight from the lead (kept on its Project step, while the chain's Project step offers `create`); `url?`, `acting_user` | `Chain` (the project, once; another name is 417; a document that is not the one its lead type makes a project from, or not the lead's, is 417) |
@@ -107,13 +108,14 @@ Chain = {steps: [Step], next: null | {action ("create_proposal" / "create" / "op
 
 Step = {document_type (a type, or "Project" / "UAT" after the plan), label, name, title,
   document_status (the document's own), status (the document's, or "Skipped" / "Not used" /
-  "Sent outside"),
+  "Sent outside" / "Accepted outside"),
   status_label, done, view_count, quotation_status, url? (the project),
   skipped: null | {status, reason, by, by_name, on, file, file_name} (`file`: the lead's File that
-  went, for Sent outside, while it is still on the lead), implicit? (true: shown Not used because a
+  went, for Sent and Accepted outside, while it is still on the lead; Accepted outside is `done`), implicit? (true: shown Not used because a
   later step started, nothing recorded; never the Proposal), wanted (brought back), actions:
-  ["open", "create", "send_outside", "skip", "bring_back"] (what the acting user may do; the
-  Proposal offers `send_outside`, never `skip`), source (to make it from), prefill (made
+  ["open", "create", "send_outside", "mark_accepted", "skip", "bring_back"] (what the acting user
+  may do; the Proposal offers `send_outside`, never `skip`, and `mark_accepted` once it is with the
+  client or sent outside), source (to make it from), prefill (made
   from the lead: the document it is filled from), in_order (it is the next step),
   create_refused: null | text}
 
@@ -155,7 +157,9 @@ Proposal = {name, document_type, document_label, accepted_label, source_document
     form, for staff; the client never sees its number)}, pricing: {segment,
     price_list, discount_band}, public_url (null while Draft), preview_url,
   revision_no, is_latest, revisions, changes_asked: null | {name, reason, by, on} (a draft
-  revision after the client asked for changes on the version before), tracking, can_write,
+  revision after the client asked for changes on the version before), tracking, accepted_by (null,
+  or who marked it accepted for the client), can_write, can_mark_accepted (a Proposal with the
+  client, the latest version, and the acting user may steer the lead: `mark_accepted`),
   send_blockers: [text], share_blockers: [text] (the same without the email account),
   ai: null (not an editor) | {runs, input_tokens, output_tokens, cost_usd, estimate_tokens,
     daily_limit}}
@@ -197,6 +201,14 @@ Library = {can_edit, modules: [Module + enabled, sort_order], items: [{name, lib
   outside, one with the client or decided, a file the lead files refuse (type, size, 50 a lead) or
   a lost lead; 403 as for skipping. The lead moves to Proposal Sent when the pipeline is on and it
   is a move forward; the owner is told. Sending the proposal from here later clears it.
+- `mark_accepted`: 417 without the note, for another type, a proposal not sent yet ("Send the
+  proposal first…"), one already accepted, an older version, one past its validity or its price
+  ("…Revise it and send the new version."), or a lost lead; 403 as for skipping. Sent from here,
+  the proposal is Accepted with `decided_by_name` the lead's contact (or company), no email,
+  `accepted_by_user` the acting user and `acceptance_note` the note; its quotation moves to
+  Accepted (or the lead to Closed – Won) and the next document is prepared, as the client's
+  Accept does. Sent outside, the step shows Accepted outside (the file kept) and the lead moves to
+  Closed – Won when the pipeline is on. Either way the owner is told; neither can be undone.
 - `create_proposal`: 417 on a lost lead.
 - `save_pricing`, `price_from_modules`: a proposal or a quotation only (417 for an agreement: its
   price is the accepted quotation's, or the accepted proposal's while the proposal is the
@@ -231,6 +243,12 @@ text}`, 60 an hour), `download_pdf(token, preview?)` and
 user with `acting_user`.
 
 ## Changelog
+
+- **v3.3 (2026-11-28):** `mark_accepted`: the client accepted the proposal outside its page (by
+  email, on a call, a signed copy) and a person records it with how (`client-documents.md` §9.1).
+  The step's actions offer `mark_accepted`; a step's status can be **Accepted outside**; a
+  proposal carries `accepted_by` (who marked it), `can_mark_accepted`, and `tracking` its
+  `accepted_by_user` and `acceptance_note`.
 
 - **v3.2 (2026-11-27):** the Proposal step is never skipped or marked not used (a lead is won
   only once its proposal was sent, `lead-pipeline.md` §2.1): `skip_steps` refuses it, and its

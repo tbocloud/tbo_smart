@@ -46,13 +46,13 @@
    "reqd": 1
   },
   {
-   "description": "Skipped: this client doesn't need the step. Not used: the chain started after it. Blank: the step is carried here (the project made straight from the lead).",
+   "description": "Skipped: this client doesn't need the step. Not used: the chain started after it. Sent outside: made and sent by hand, with its file. Accepted outside: that proposal accepted, as a person recorded. Blank: the step is carried here (the project made straight from the lead).",
    "fieldname": "status",
    "fieldtype": "Select",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
-   "options": "\nSkipped\nNot used\nSent outside",
+   "options": "\nSkipped\nNot used\nSent outside\nAccepted outside",
    "read_only": 1
   },
   {
@@ -62,7 +62,7 @@
    "read_only": 1
   },
   {
-   "description": "Sent outside: the lead's File (its attachment) that went to the client.",
+   "description": "Sent outside (and Accepted outside): the lead's File (its attachment) that went to the client.",
    "fieldname": "file",
    "fieldtype": "Link",
    "label": "File",
@@ -139,7 +139,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-27 12:00:00.000000",
+ "modified": "2026-11-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tbo Smart",
  "name": "TBO Lead Document Step",

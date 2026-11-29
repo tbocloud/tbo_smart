@@ -58,7 +58,9 @@
   "decided_by_name",
   "decided_by_email",
   "decided_by_designation",
-  "decline_reason"
+  "decline_reason",
+  "accepted_by_user",
+  "acceptance_note"
  ],
  "fields": [
   {
@@ -439,10 +441,26 @@
    "label": "Reason given",
    "read_only": 1,
    "no_copy": 1
+  },
+  {
+   "description": "The client accepted outside the page (by email, on a call, a signed copy) and this person recorded it.",
+   "fieldname": "accepted_by_user",
+   "fieldtype": "Link",
+   "label": "Marked accepted by",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "acceptance_note",
+   "fieldtype": "Small Text",
+   "label": "How the client accepted",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "links": [],
- "modified": "2026-10-23 12:00:00.000000",
+ "modified": "2026-11-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tbo Smart",
  "name": "TBO Proposal",

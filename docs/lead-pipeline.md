@@ -83,8 +83,8 @@ names them in this one module.
 - **Proposal before Won** (the owner's request of 2026-11-27): while Proposals is on, a person
   moves a lead into Closed – Won only once its proposal has reached the client: a revision of
   its Proposal sent from here (`sent_on` set; viewed, accepted, declined or expired since all
-  count), or the Proposal step marked **Sent outside** with the file that went
-  (`client-documents.md` §9.1). A draft doesn't count, and bringing a sent-outside step back
+  count), or the Proposal step marked **Sent outside** with the file that went (or **Accepted
+  outside** since; `client-documents.md` §9.1). A draft doesn't count, and bringing a sent-outside step back
   takes it back. Otherwise the move is refused with "Send the proposal to the client before
   marking the lead won…" (`sales.stages.won_refusal`, checked in `LeadStage.require_proposal_sent`
   on every path: the hub's `set_stage`, the mobile `set_lead_status`, the MOM's lead stage, the

@@ -1,7 +1,7 @@
 """The steps of a lead's document chain that no client document carries (docs/client-documents.md
 §9): a step skipped for this client, earlier steps not used when the chain starts in the middle,
-a proposal sent outside the system (with the file that went), and the project made straight from
-the lead with its UAT sign-off.
+a proposal sent outside the system (with the file that went) and then accepted, as a person
+recorded, and the project made straight from the lead with its UAT sign-off.
 
 Each is a TBO Lead Document Step (one per lead and step), so the mobile app and the reports read
 the same state the hub shows. A blank status is a step that is wanted again (brought back) or that
@@ -18,9 +18,14 @@ from tbo_smart.lead_pipeline.statuses import status_type
 
 STEP = "TBO Lead Document Step"
 SKIPPED, NOT_USED, SENT_OUTSIDE = "Skipped", "Not used", "Sent outside"
+ACCEPTED_OUTSIDE = "Accepted outside"
 SKIP_STATUSES = (SKIPPED, NOT_USED)
-# the chain moves on past these; bring_back undoes any of them
-SETTLED = (*SKIP_STATUSES, SENT_OUTSIDE)
+# bring_back undoes these
+UNDOABLE = (*SKIP_STATUSES, SENT_OUTSIDE)
+# the chain moves on past these; accepted stays, as a client's acceptance does
+SETTLED = (*UNDOABLE, ACCEPTED_OUTSIDE)
+# the proposal reached the client outside the system
+WENT_OUTSIDE = (SENT_OUTSIDE, ACCEPTED_OUTSIDE)
 # made and sent by hand (Word, email): only the proposal so far
 SENDS_OUTSIDE = (kinds.PROPOSAL,)
 # a lead is won only once its proposal has gone (sales.stages.won_refusal), so it is never skipped
@@ -103,10 +108,12 @@ def get_permission_query_conditions(user=None) -> str:
 
 def proposal_sent(lead: str) -> bool:
 	"""The lead's proposal reached the client: a revision went out from here (sent, viewed or
-	decided since), or it was sent outside the system with its file."""
+	decided since), or it was sent outside the system with its file (accepted since or not)."""
 	return bool(
 		frappe.db.exists(p.DOCTYPE, {"lead": lead, "document_type": kinds.PROPOSAL, "sent_on": ("is", "set")})
-		or frappe.db.exists(STEP, {"lead": lead, "document_type": kinds.PROPOSAL, "status": SENT_OUTSIDE})
+		or frappe.db.exists(
+			STEP, {"lead": lead, "document_type": kinds.PROPOSAL, "status": ("in", WENT_OUTSIDE)}
+		)
 	)
 
 
@@ -117,8 +124,8 @@ def rows(lead: str) -> dict[str, frappe._dict]:
 
 
 def payload(row) -> dict | None:
-	"""A skipped, not-used or sent-outside step's who, when and why, for the chain; sent outside
-	also its file, while that is still on the lead."""
+	"""A skipped, not-used, sent-outside or accepted-outside step's who, when and why, for the
+	chain; sent and accepted outside also its file, while that is still on the lead."""
 	if not row or row.status not in SETTLED:
 		return None
 	file_name = frappe.db.get_value("File", row.file, "file_name") if row.get("file") else None
@@ -252,6 +259,57 @@ def mark_sent_outside(
 	)
 
 
+def accept_refused(step: dict) -> str | None:
+	"""Why the proposal step can't be marked accepted by a person, or None: it has to have gone
+	to the client (sent from here and still with them, or sent outside) and not be decided."""
+	if step["document_type"] not in SENDS_OUTSIDE:
+		return _("Only a proposal can be marked accepted here.")
+	skipped = step.get("skipped") or {}
+	if skipped.get("status") == SENT_OUTSIDE:
+		return None
+	if skipped.get("status") == ACCEPTED_OUTSIDE or step.get("document_status") == p.ACCEPTED:
+		return _("The proposal is already accepted.")
+	if step.get("document_status") in p.WITH_CLIENT:
+		return None
+	return _("Send the proposal first, or mark it sent outside the system, then mark it accepted.")
+
+
+def mark_accepted(lead: str, document_type: str, note: str) -> None:
+	"""The client accepted the proposal outside its page (by email, on a call, a signed copy) and
+	a person records it, saying how (required). Sent from here: the proposal is Accepted as if the
+	client had pressed Accept (proposals.accept_for_client). Sent outside: the step shows Accepted
+	outside, keeping the file, and the lead moves to Closed – Won, as accepting a priced proposal
+	does. Who may as for a skip. Accepted stays: bring_back doesn't undo it."""
+	from tbo_smart.lead_pipeline import client_documents as documents
+	from tbo_smart.lead_pipeline.statuses import CLOSED_WON
+	from tbo_smart.lead_pipeline.transitions import advance_lead
+
+	require_open(lead)
+	require_steer(lead)
+	note = p.clean(note, MAX_REASON)
+	if not note:
+		frappe.throw(_("Say how the client accepted, in a few words."))
+	frappe.db.get_value("Lead", lead, "name", for_update=True)
+	step = next((s for s in documents.chain(lead)["steps"] if s["document_type"] == document_type), None)
+	if not step:
+		frappe.throw(_("{0} isn't a step of this lead's documents.").format(_(document_type)))
+	why = accept_refused(step)
+	if why:
+		frappe.throw(why)
+	if step["skipped"]:
+		file = frappe.db.get_value(STEP, {"lead": lead, "document_type": document_type}, "file")
+		set_status(lead, document_type, ACCEPTED_OUTSIDE, note, file=file)
+		advance_lead(lead, CLOSED_WON, _("proposal accepted outside the system"))
+		p.tell_lead_owner(
+			lead,
+			_("{0} marked the {1} accepted: {2}").format(
+				frappe.utils.get_fullname(frappe.session.user), step["label"].lower(), note
+			),
+		)
+		return
+	p.accept_for_client(frappe.get_doc(p.DOCTYPE, step["name"]), note)
+
+
 def set_status(
 	lead: str, document_type: str, status: str, reason: str | None, on=None, file: str | None = None
 ) -> None:
@@ -270,8 +328,8 @@ def set_status(
 
 
 def bring_back(lead: str, document_type: str) -> None:
-	"""A skipped or not-used step wanted again: it shows as a step to do (its draft, if it had
-	one, comes back with it)."""
+	"""A skipped, not-used or sent-outside step wanted again: it shows as a step to do (its draft,
+	if it had one, comes back with it). Accepted outside stays, as a client's acceptance does."""
 	require_open(lead)
 	require_steer(lead)
 	row = frappe.db.get_value(
@@ -281,7 +339,9 @@ def bring_back(lead: str, document_type: str) -> None:
 		as_dict=True,
 		for_update=True,
 	)
-	if not row or row.status not in SETTLED:
+	if row and row.status == ACCEPTED_OUTSIDE:
+		frappe.throw(_("{0} is accepted. That can't be undone.").format(label(document_type)))
+	if not row or row.status not in UNDOABLE:
 		frappe.throw(_("{0} isn't skipped.").format(_(document_type)))
 	set_status(lead, document_type, "", None)
 	p.tell_lead_owner(lead, _("Brought back {0}").format(label(document_type)))
@@ -289,11 +349,11 @@ def bring_back(lead: str, document_type: str) -> None:
 
 def clear(lead: str, document_type: str) -> None:
 	"""The step is being done after all (its document made or sent, the project made): it is no
-	longer skipped or not used. Nothing to do when it never was."""
+	longer skipped or not used. Nothing to do when it never was, or when it is accepted."""
 	row = frappe.db.get_value(
 		STEP, {"lead": lead, "document_type": document_type}, ["name", "status"], as_dict=True
 	)
-	if row and row.status in SETTLED:
+	if row and row.status in UNDOABLE:
 		set_status(lead, document_type, "", None)
 
 
