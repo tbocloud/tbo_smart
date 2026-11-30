@@ -222,13 +222,23 @@ def serialize_checkin(row) -> dict:
 # ---------- Attendance and holidays ----------
 
 
+def attendance_events(employee: str, from_date: str, to_date: str) -> dict:
+	"""HRMS's calendar events for the session employee: v16 reads the employee from the
+	session, v15 (the UAE and KSA benches) takes it as the first argument."""
+	import inspect
+
+	if "employee" in inspect.signature(get_attendance_calendar_events).parameters:
+		return get_attendance_calendar_events(employee, from_date, to_date)
+	return get_attendance_calendar_events(from_date, to_date)
+
+
 @frappe.whitelist()
 def get_attendance(year: int, month: int) -> list[dict]:
 	"""One row per day that has an attendance record or a holiday. month is 1-12."""
 	employee = get_session_employee()
 	from_date = get_first_day(f"{cint(year)}-{cint(month):02d}-01")
 	to_date = get_last_day(from_date)
-	events = get_attendance_calendar_events(str(from_date), str(to_date))
+	events = attendance_events(employee.name, str(from_date), str(to_date))
 	weekly_offs = get_weekly_offs(employee.name, from_date, to_date)
 	return [
 		{"date": date, "status": "Weekly off" if status == "Holiday" and date in weekly_offs else status}

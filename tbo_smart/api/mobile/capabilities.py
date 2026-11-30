@@ -76,8 +76,20 @@ def get_capabilities() -> frappe._dict:
 			"approve_quotations": can_approve_quotations(user),
 			# MyOperator click-to-call (docs/telephony-myoperator.md)
 			"click_to_call": crm and can_call(user),
+			# v1.12: this site is one division's ERP; the app formats in its currency and
+			# shows its times in the division's zone (docs/tbo-smart-api-ess-crm.md §1.4)
+			"company": employee.company if employee else None,
+			"currency": site_currency(employee.company if employee else None),
+			"time_zone": frappe.utils.get_system_timezone(),
+			"language": frappe.db.get_single_value("System Settings", "language") or "en",
 		}
 	)
+
+
+def site_currency(company: str | None) -> str | None:
+	"""The employee's company's currency, else the default company's."""
+	company = company or frappe.defaults.get_global_default("company")
+	return frappe.db.get_value("Company", company, "default_currency") if company else None
 
 
 def can_approve(kind: str, user: str, roles: set) -> bool:

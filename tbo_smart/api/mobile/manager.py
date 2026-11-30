@@ -217,16 +217,17 @@ def empty_team_insights(windows: frappe._dict) -> dict:
 
 
 def get_insight_team(team_scope: str) -> list[str]:
-	"""Active employees in the team: direct reports, or the HR Manager's company (all
-	companies when the HR Manager has no Employee). Never includes the caller."""
+	"""Active employees in the team: direct reports, or the HR Manager's company. An HR
+	Manager with no Employee gets nobody: never every company. Never includes the caller."""
 	Employee = frappe.qb.DocType("Employee")
 	me = frappe.db.get_value(
 		"Employee", {"user_id": frappe.session.user, "status": "Active"}, ["name", "company"], as_dict=True
 	)
 	query = frappe.qb.from_(Employee).select(Employee.name).where(Employee.status == "Active")
+	if not me:
+		return []
 	if team_scope == "company":
-		if me:
-			query = query.where((Employee.company == me.company) & (Employee.name != me.name))
+		query = query.where((Employee.company == me.company) & (Employee.name != me.name))
 	else:
 		query = query.where(Employee.reports_to == me.name)
 	return query.run(pluck=True)
@@ -386,7 +387,51 @@ def get_approvals() -> list[dict]:
 		+ claims
 		+ [serialize_advance_approval(row) for row in advances]
 	)
+	approvals = in_my_companies(approvals)
 	return sorted(approvals, key=lambda row: str(row["submitted"]), reverse=True)
+
+
+def approver_companies(user: str | None = None) -> set[str] | None:
+	"""The companies whose documents the user may approve: their Employee's company and
+	any Company User Permission. None (every company) only for a System Manager with
+	neither; an empty set for anyone else with neither, so an HR role never reaches
+	across companies (docs/tbo-smart-api-ess-crm.md, Isolation)."""
+	user = user or frappe.session.user
+	companies = set(
+		frappe.get_all("Employee", filters={"user_id": user, "status": "Active"}, pluck="company")
+	)
+	companies |= set(
+		frappe.get_all("User Permission", filters={"user": user, "allow": "Company"}, pluck="for_value")
+	)
+	companies.discard(None)
+	if not companies and "System Manager" in frappe.get_roles(user):
+		return None
+	return companies
+
+
+def in_my_companies(rows: list[dict]) -> list[dict]:
+	"""Approval rows of the approver's companies only."""
+	companies = approver_companies()
+	if companies is None:
+		return rows
+	by_kind: dict[str, list[str]] = {}
+	for row in rows:
+		by_kind.setdefault(row["kind"], []).append(row["id"])
+	allowed: set[tuple[str, str]] = set()
+	for kind, names in by_kind.items():
+		doctype = APPROVAL_DOCTYPES[kind][0]
+		for name in frappe.get_all(
+			doctype, filters={"name": ("in", names), "company": ("in", list(companies) or [""])}, pluck="name"
+		):
+			allowed.add((kind, name))
+	return [row for row in rows if (row["kind"], row["id"]) in allowed]
+
+
+def check_in_my_companies(doc):
+	"""Refuses a document of a company the approver doesn't approve for."""
+	companies = approver_companies()
+	if companies is not None and doc.get("company") not in companies:
+		frappe.throw(_("You do not approve for {0}.").format(doc.get("company") or _("this company")), frappe.PermissionError)
 
 
 def get_expense_approvals(employee: str) -> list[dict]:
@@ -417,6 +462,17 @@ def decide_approval(kind: str, name: str, approve: bool, reason: str | None = No
 
 	doctype, approver_field, status_field = APPROVAL_DOCTYPES[kind]
 	doc = frappe.get_doc(doctype, name)
+	# who may see it before what state it is in: nothing about another company's or a
+	# stranger's document is told
+	named = approver_field and doc.get(approver_field) == frappe.session.user
+	routed = kind == "advance" and name in routed_advances()
+	if not (named or routed or frappe.has_permission(doctype, "read", doc)):
+		frappe.throw(_("You are not the approver of {0}.").format(name), frappe.PermissionError)
+	check_in_my_companies(doc)
+	if doc.get("employee") and doc.employee == frappe.db.get_value(
+		"Employee", {"user_id": frappe.session.user}, "name"
+	):
+		frappe.throw(_("You can't decide your own {0}.").format(_(doctype)), frappe.PermissionError)
 	if doc.docstatus != 0:
 		frappe.throw(_("{0} {1} has already been decided.").format(_(doctype), name))
 
