@@ -451,6 +451,16 @@ money and times.
 Inside a site:
 
 - ESS reads and writes are the session employee's only (no endpoint takes an employee).
+- **HR records on every path** (`tbo_smart/hr_access.py`): Salary Slip, Expense Claim,
+  Employee Advance, Leave Application, Attendance, Attendance Request and Employee Checkin
+  have permission hooks, so the desk, `/api/resource` and reports keep them to their person
+  too, whether or not the site made Employee User Permissions. A plain employee reads their
+  own only. Their manager (anyone above them in Reports To) also reads their reports'
+  leave, claims, advances and attendance, but never their salary slips. A named approver
+  (`leave_approver`, `expense_approver`) and a user the document is shared with (an advance
+  routed to its approver) read that document. HR Manager, HR User and System Manager (plus
+  Accounts Manager and Accounts User for claims and advances), and roles that act in the
+  doctype's active workflow, read as their role permissions say, as before.
 - **Approvals** (`manager.get_approvals`, `decide_approval`): only documents of the
   approver's companies (their Employee's company and Company User Permissions; a System
   Manager with neither sees every company). A decision first checks the caller may see

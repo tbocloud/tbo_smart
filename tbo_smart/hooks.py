@@ -362,6 +362,14 @@ permission_query_conditions = {
 	"TBO Lead Meeting": "tbo_smart.lead_pipeline.meetings.get_permission_query_conditions",
 	"TBO Proposal": "tbo_smart.lead_pipeline.proposals.get_permission_query_conditions",
 	"TBO Lead Document Step": "tbo_smart.lead_pipeline.document_steps.get_permission_query_conditions",
+	# An employee's HR records are theirs (tbo_smart/hr_access.py)
+	"Salary Slip": "tbo_smart.hr_access.salary_slip_query",
+	"Expense Claim": "tbo_smart.hr_access.expense_claim_query",
+	"Employee Advance": "tbo_smart.hr_access.employee_advance_query",
+	"Leave Application": "tbo_smart.hr_access.leave_application_query",
+	"Attendance": "tbo_smart.hr_access.attendance_query",
+	"Attendance Request": "tbo_smart.hr_access.attendance_request_query",
+	"Employee Checkin": "tbo_smart.hr_access.employee_checkin_query",
 }
 
 has_permission = {
@@ -371,6 +379,13 @@ has_permission = {
 	"TBO Lead Meeting": "tbo_smart.lead_pipeline.meetings.has_permission",
 	"TBO Proposal": "tbo_smart.lead_pipeline.proposals.has_permission",
 	"TBO Lead Document Step": "tbo_smart.lead_pipeline.proposals.has_permission",
+	"Salary Slip": "tbo_smart.hr_access.has_permission",
+	"Expense Claim": "tbo_smart.hr_access.has_permission",
+	"Employee Advance": "tbo_smart.hr_access.has_permission",
+	"Leave Application": "tbo_smart.hr_access.has_permission",
+	"Attendance": "tbo_smart.hr_access.has_permission",
+	"Attendance Request": "tbo_smart.hr_access.has_permission",
+	"Employee Checkin": "tbo_smart.hr_access.has_permission",
 }
 
 # doc_events = {
