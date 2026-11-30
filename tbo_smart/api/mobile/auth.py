@@ -258,8 +258,9 @@ def check_client_roles(user: str, oauth_client: str) -> None:
 		)
 
 
-def issue_bearer_token(user: str, oauth_client: str) -> dict:
-	"""An access token made and saved the way Frappe's OAuth server does, without a refresh token.
+def issue_bearer_token(user: str, oauth_client: str, refresh: bool = False) -> dict:
+	"""An access token made and saved the way Frappe's OAuth server does, without a refresh
+	token unless `refresh` (a password sign-in, renewed by mobile.password).
 
 	oauthlib's BearerToken generates it (3600 s) and Frappe's own validator saves the OAuth
 	Bearer Token, so Bearer calls and revoke treat it like any other. With no refresh token
@@ -270,7 +271,7 @@ def issue_bearer_token(user: str, oauth_client: str) -> dict:
 	request.scopes = list(SCOPES)
 	request.client = {"name": oauth_client}
 	validator = OAuthWebRequestValidator()
-	token = BearerToken(validator).create_token(request, refresh_token=False)
+	token = BearerToken(validator).create_token(request, refresh_token=refresh)
 	validator.save_bearer_token(token, request)
 	return token
 

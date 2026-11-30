@@ -241,6 +241,22 @@ Errors (Frappe's error body, mapped as in §1):
   already issued keep working until they expire (an hour at most) or are revoked in
   **/app/oauth-bearer-token**.
 
+### 2.6 Password sign-in: `tbo_smart.api.mobile.password`
+
+Beside Microsoft, the app signs in with the person's email and **this site's password**. The
+answer is §2.5's, plus a `refresh_token`. The hub has the same pair of methods.
+
+| Method | Body | Answers |
+| --- | --- | --- |
+| `POST login_with_password` | `email`, `password` | 200 tokens; 401 wrong email or password (counts towards Frappe's lockout); 403 no Allowed Role on the OAuth Client, password login off, two-factor account, expired password; 429 over 10 a minute per IP |
+| `POST refresh_password_session` | `refresh_token` | 200 new tokens, the old pair revoked; 401 unknown, used, idle 30 days, or password login turned off; 403 disabled or no longer allowed |
+
+Needs only TBO Smart Settings → OAuth Client (Microsoft may stay off). Frappe's own login
+checks the password, so its lockouts and Authentication Log apply, and System Settings →
+Disable Username/Password Login turns it off. Disabling the User revokes their tokens at once.
+A person's ERP password may differ from their hub password: the app then shows the ERP as
+needing a reconnect and asks for that site's password.
+
 ## 3. ESS: `tbo_smart.api.mobile.ess`
 
 Every ESS method needs an **active Employee linked to the user** (`Employee.user_id`).
