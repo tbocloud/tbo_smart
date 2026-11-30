@@ -435,6 +435,36 @@ ERP takes effect on the next request.
 | `click_to_call` | `crm`, **TBO Smart Settings → Telephony** on, and the user mapped to a MyOperator user (ID or mobile) there ([telephony-myoperator.md](telephony-myoperator.md)). | `leads.click_to_call` |
 | `approve_quotations` | A quotation approval level that requests can wait at: the user's highest level role ranks above the lowest level (BDM, Sales & Marketing Head, Director, CEO with the default levels; never a BDE or someone with no level). The same rule as `is_approver` in `get_adjustment_limits` ([quotation-discount-control.md](quotation-discount-control.md) §2). | `quotation.get_approvals(tab="waiting")`, `quotation.decide` |
 
+### 4.2 Divisions and isolation (v1.12)
+
+Owner, 2026-11-30: this app runs on **each division's own ERP site** (India, KSA, UAE).
+The TBO Smart app learns the person's division and its ERP site from the hub
+(`helpdesk.api.mobile.get_me`, `division.divisions[].erp_url`) and signs in to that site
+only, so a UAE user's HR and leads come from the UAE ERP. A person needs a User (matched by
+email) on a division's site to get a token there; without one the exchange answers 403,
+so nobody reads another division's site through the app or the API.
+
+`get_my_capabilities` adds `company` (the employee's), `currency` (that company's, else the
+default company's), `time_zone` (System Settings) and `language`, which the app uses for
+money and times.
+
+Inside a site:
+
+- ESS reads and writes are the session employee's only (no endpoint takes an employee).
+- **Approvals** (`manager.get_approvals`, `decide_approval`): only documents of the
+  approver's companies (their Employee's company and Company User Permissions; a System
+  Manager with neither sees every company). A decision first checks the caller may see
+  the document (read permission, the named approver, or a routed advance), then its
+  company, then refuses one's own document, and only then reads its state.
+- **Team insights**: an HR Manager with no Employee gets nobody, never every company.
+- **Organizations** (`crm.get_organizations`, `get_organization`): a salesperson sees the
+  ones they made and those named on a deal or lead they can read; CRM managers see all.
+- `ess.get_attendance` works on HRMS v15 (KSA and UAE benches) and v16.
+
+Known limits: quotation approvals stay site-wide by approval level; `check_duplicates`
+still says that a matching record exists; Microsoft sign-in matches on the token's email
+claims, so a site should trust only TBO's own tenant.
+
 ### 4.1 CRM scope
 
 | `scope` | Leads and deals (`get_leads`, `get_deals`) | Follow-ups (`get_my_follow_ups`) | Sales insights |

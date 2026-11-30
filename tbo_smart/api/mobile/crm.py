@@ -865,9 +865,11 @@ def get_organizations(search: str | None = None, page: int = 1, page_length: int
 	require_crm()
 	or_filters = search_filters(search, ["company_name", "website"])
 	start, length = page_window(page, page_length)
+	visible = visible_organizations()
 	organizations = frappe.get_list(
 		"Prospect",
 		fields=ORGANIZATION_FIELDS,
+		filters={"name": ("in", list(visible) or [""])} if visible is not None else None,
 		or_filters=or_filters,
 		order_by="company_name asc",
 		start=start,
@@ -881,6 +883,9 @@ def get_organization(name: str) -> dict:
 	"""One organization with its contacts and deals."""
 	require_crm()
 	frappe.has_permission("Prospect", "read", name, throw=True)
+	visible = visible_organizations()
+	if visible is not None and name not in visible:
+		frappe.throw(_("You can only open the organizations you work with."), frappe.PermissionError)
 	organization = frappe.get_all("Prospect", filters={"name": name}, fields=ORGANIZATION_FIELDS)[0]
 	contacts = frappe.get_list(
 		"Contact",
@@ -908,6 +913,29 @@ def get_organization(name: str) -> dict:
 		],
 		"deals": serialize_deals(deals),
 	}
+
+
+def visible_organizations() -> set[str] | None:
+	"""The organizations a salesperson may open: the ones they made and those named on a
+	deal or lead they can read (the site's lead and deal rules decide those). None
+	(every one) for a CRM manager. A colleague's clients stay theirs
+	(docs/tbo-smart-api-ess-crm.md, Isolation)."""
+	from tbo_smart.api.mobile.capabilities import get_capabilities
+
+	if get_capabilities().crm_manager:
+		return None
+	user = frappe.session.user
+	names = set(frappe.get_all("Prospect", filters={"owner": user}, pluck="name"))
+	for deal in frappe.get_list(
+		"Opportunity", fields=["customer_name", "party_name"], limit_page_length=0
+	):
+		names.update(n for n in (deal.customer_name, deal.party_name) if n)
+	for lead in frappe.get_list("Lead", fields=["company_name"], limit_page_length=0):
+		if lead.company_name:
+			names.add(lead.company_name)
+	if not names:
+		return set()
+	return set(frappe.get_all("Prospect", filters={"name": ("in", list(names))}, pluck="name"))
 
 
 def organization_deal_filters(names: list[str]) -> dict:
