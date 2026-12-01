@@ -147,7 +147,7 @@ read these facts.
 
 | Part | Points |
 | --- | --- |
-| Status | The pipeline statuses, further along scoring higher: New Lead 10, Contacted 18, Follow-up Required 16, Positive / Interested 22, On Hold 4, Meeting Scheduled 24, First / Second / Third Meeting Completed 26 / 28 / 30, Proposal Sent 32, Negotiation 34 (`lead-pipeline.md` §2) |
+| Status | The pipeline statuses, further along scoring higher: New Lead 10, Contacted 18, Follow-up Required 16, Old Follow-up 14, Positive / Interested 22, On Hold 4, Meeting Scheduled 24, First / Second / Third Meeting Completed 26 / 28 / 30, Proposal Sent 32, Negotiation 34 (`lead-pipeline.md` §2) |
 | Stage changed in the last 30 days | +8 forward, −3 back to an earlier stage (pipeline order) |
 | Source's conversion rate here | up to +12, against the best source (sources with 10+ leads; converted = the lead has a deal or is Closed – Won, where the migrated Converted leads went) |
 | Project type's conversion rate (migration note) | up to +6, the same way |

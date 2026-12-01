@@ -17,6 +17,7 @@ PROPOSAL_SENT = "Proposal Sent"
 NEGOTIATION = "Negotiation"
 POSITIVE = "Positive / Interested"
 FOLLOW_UP_REQUIRED = "Follow-up Required"
+OLD_FOLLOW_UP = "Old Follow-up"
 ON_HOLD = "On Hold"
 CLOSED_WON = "Closed – Won"
 CLOSED_LOST = "Closed – Lost"
@@ -38,6 +39,8 @@ STATUSES = (
 	(NEGOTIATION, "Ongoing", "orange"),
 	(POSITIVE, "Ongoing", "green"),
 	(FOLLOW_UP_REQUIRED, "Ongoing", "amber"),
+	# a follow-up that has gone on a long time: still worked, below a fresh one
+	(OLD_FOLLOW_UP, "Ongoing", "amber"),
 	(ON_HOLD, "On Hold", "gray"),
 	(CLOSED_WON, "Won", "green"),
 	(CLOSED_LOST, "Lost", "red"),
@@ -63,7 +66,8 @@ AUTO_LOST_REASONS = {
 MEETING_COMPLETED = {1: FIRST_MEETING, 2: SECOND_MEETING, 3: THIRD_MEETING}
 
 # How far along the pipeline a status is, for the automatic moves: they only ever go forward.
-# Side statuses (Contacted, Not Responding, Positive / Interested, Follow-up Required, On Hold)
+# Side statuses (Contacted, Not Responding, Positive / Interested, Follow-up Required, Old
+# Follow-up, On Hold)
 # sit together before the first meeting, so scheduling one moves any of them on.
 PROGRESS = {
 	NEW_LEAD: 0,
@@ -71,6 +75,7 @@ PROGRESS = {
 	NOT_RESPONDING: 1,
 	POSITIVE: 1,
 	FOLLOW_UP_REQUIRED: 1,
+	OLD_FOLLOW_UP: 1,
 	ON_HOLD: 1,
 	MEETING_SCHEDULED: 2,
 	FIRST_MEETING: 3,
