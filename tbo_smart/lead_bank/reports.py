@@ -24,7 +24,7 @@ from tbo_smart.lead_pipeline.statuses import (
 )
 
 NEW, CALLING, MEETING, WON, DECLINED = "New", "Being called", "Meeting", "Won", "Not interested"
-# the five words a collector sees for TBO's sixteen stages; any other stage is "Being called"
+# the five words a collector sees for TBO's stages; any other stage is "Being called"
 SIMPLE_STATUS = {
 	NEW_LEAD: NEW,
 	MEETING_SCHEDULED: MEETING,

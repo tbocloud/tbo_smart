@@ -55,12 +55,18 @@ names them in this one module.
 | 9 | Negotiation | Ongoing | yes | 34 |
 | 10 | Positive / Interested | Ongoing | yes | 22 |
 | 11 | Follow-up Required | Ongoing | yes | 16 |
-| 12 | On Hold | On Hold | yes | 4 |
-| 13 | Closed – Won | Won | no | 0 (closed) |
-| 14 | Closed – Lost | Lost | no | 0 (closed) |
-| 15 | Not Interested | Lost | no | 0 (closed) |
-| 16 | Wrong Number | Lost | no | 0 (closed) |
-| 17 | Small Business | Lost | no | 0 (closed) |
+| 12 | Old Follow-up | Ongoing | yes | 14 |
+| 13 | On Hold | On Hold | yes | 4 |
+| 14 | Closed – Won | Won | no | 0 (closed) |
+| 15 | Closed – Lost | Lost | no | 0 (closed) |
+| 16 | Not Interested | Lost | no | 0 (closed) |
+| 17 | Wrong Number | Lost | no | 0 (closed) |
+| 18 | Small Business | Lost | no | 0 (closed) |
+
+- **Old Follow-up** (2026-12-01): a follow-up that has gone on a long time, set by hand. It is
+  worked like Follow-up Required (open, scored, on Call today and the follow-ups) and scores a
+  little below it. No automatic move sets it, and a move into it by hand doesn't count as an
+  answered call.
 
 - **Stage history:** every stage a lead enters is a row of its **`tbo_stage_log`** (TBO Stage
   Change: `stage`, `previous_stage`, `changed_on`, `changed_by`; the insert is the first row),
@@ -114,7 +120,7 @@ names them in this one module.
 | A quotation is sent / under negotiation / accepted (§9.3) | Proposal Sent / Negotiation / Closed – Won |
 
 - An automatic move only goes **forward** along `PROGRESS` and never touches a closed lead.
-  Contacted, Not Responding, Positive / Interested, Follow-up Required and On Hold rank together before the
+  Contacted, Not Responding, Positive / Interested, Follow-up Required, Old Follow-up and On Hold rank together before the
   first meeting. So a status someone set by hand (say Negotiation) is never pulled back by a
   later meeting; Additional meetings (4th and later) move nothing.
 - **Manual changes** are always allowed, from the lead page, the MOM dialog or the app.
