@@ -144,25 +144,30 @@ def employee_checkin_query(user=None):
 # ---------- one document (has_permission) ----------
 
 
-def has_permission(doc, ptype=None, user=None, debug=False) -> bool | None:
-	"""False when the document isn't the user's to see (see the module doc); None otherwise,
-	so the role permissions decide."""
+def has_permission(doc, ptype=None, user=None, debug=False) -> bool:
+	"""False when the document isn't the user's to see (see the module doc); True otherwise, so the
+	role permissions decide.
+
+	True, not None: Frappe 16.6x reads a has_permission hook's falsy answer as a refusal
+	(`if not controller_permission`), where 15 skipped None. Answering None blocked every
+	non-Administrator from opening these records on v16, HR Manager included. A hook can only
+	take access away, so True grants nothing the roles don't."""
 	user = user or frappe.session.user
 	doctype = doc.doctype
 	# only who may see a record; creating and changing stay with the role permissions and
 	# HRMS (an attendance device's user still posts check-ins)
 	if ptype not in SEEING or unrestricted(doctype, user):
-		return None
+		return True
 	employee = doc.get("employee")
 	if employee and employee in my_employees(user):
-		return None
+		return True
 	if doctype in OWN_ONLY:
 		return False
 	if employee and employee in my_reports(user):
-		return None
+		return True
 	field = APPROVER_FIELD.get(doctype)
 	if field and doc.get(field) == user:
-		return None
+		return True
 	if doc.name and frappe.share.get_shared(doctype, user, filters=[["share_name", "=", doc.name]]):
-		return None
+		return True
 	return False
