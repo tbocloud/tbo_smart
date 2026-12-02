@@ -348,6 +348,8 @@ scheduler_events = {
 			"tbo_smart.outreach.sending.send_approved",
 			# CallerDesk: store calls whose webhook never arrived (docs/telephony-callerdesk.md §3.2)
 			"tbo_smart.telephony.calls.reconcile_callerdesk",
+			# Bonvoice: close click-to-calls whose Call Hangup never arrived (docs/telephony-bonvoice.md)
+			"tbo_smart.telephony.calls.reconcile_bonvoice",
 		],
 		# Commission: the previous month's Draft statements on the 1st, 03:00 (docs/commission.md)
 		"0 3 1 * *": ["tbo_smart.lead_pipeline.commission.generate_previous_month"],

@@ -1,5 +1,5 @@
-"""Calls from MyOperator or CallerDesk onto leads (docs/telephony-myoperator.md §3,
-docs/telephony-callerdesk.md).
+"""Calls from MyOperator, CallerDesk or Bonvoice onto leads (docs/telephony-myoperator.md §3,
+docs/telephony-callerdesk.md, docs/telephony-bonvoice.md).
 
 The webhook only stores the call (`receive`, a TBO Call keyed by the provider's call ID, so a
 retried or repeated event changes nothing) and queues `process_call`, which finds the lead (the
@@ -41,6 +41,7 @@ from tbo_smart.telephony import (
 	AGENT_PICKED,
 	AGENT_SIDE_STATUSES,
 	ANSWERED,
+	BONVOICE,
 	BUSY_STATUSES,
 	CALLERDESK,
 	ENDED,
@@ -53,6 +54,7 @@ from tbo_smart.telephony import (
 	OUTGOING,
 	RINGING,
 	SETTINGS,
+	bonvoice,
 	callerdesk,
 	min_summary_seconds,
 	myoperator,
@@ -86,6 +88,8 @@ LIVE_CALLS_SECONDS = 3
 LIVE_SEEN_KEY = "tbo_smart:telephony:live_seen:{}"
 # CallerDesk's list may miss a call for a moment between two of its stages
 LIVE_GONE_SECONDS = 6
+# a Bonvoice click-to-call still open this long after its last live event has lost its Call Hangup
+BONVOICE_STUCK_MINUTES = 5
 # a phone rings for well under this long: a call never listed by then was never picked up
 NO_PICKUP_SECONDS = 75
 INCOMING_SECONDS = 60
@@ -154,11 +158,16 @@ def receive(event: dict) -> dict:
 
 
 def receive_live(event: dict) -> dict:
-	"""A CallerDesk Live Call event: the call's live status on its TBO Call (made now when the
-	call isn't stored yet), for the call box. It only moves a call forward (Ringing, then On
-	call) and never touches one the Call Report has closed, so a repeated, late or out-of-order
-	event changes nothing. The lead and the Event are the Call Report's job."""
-	live = callerdesk.parse_live(event, agent_number_tails())
+	"""A CallerDesk Live Call event or a Bonvoice Call Notification: the call's live status on its
+	TBO Call (made now when the call isn't stored yet), for the call box. It only moves a call
+	forward (Ringing, then On call) and never touches one the Call Report has closed, so a
+	repeated, late or out-of-order event changes nothing. The lead and the Event are the Call
+	Report's job."""
+	live = (
+		bonvoice.parse_live(event)
+		if bonvoice.is_event(event)
+		else callerdesk.parse_live(event, agent_number_tails())
+	)
 	if not live:
 		return {"ok": True, "ignored": True}
 	existing = frappe.db.get_value(
@@ -409,8 +418,10 @@ def adopt_hand_logged(doc, manual) -> None:
 
 
 def parse_call(event: dict) -> dict | None:
-	"""The call in a stored or arriving provider payload: a CallerDesk Call Report (it has a
-	CallSid), else a MyOperator event."""
+	"""The call in a stored or arriving provider payload: a Bonvoice Call Hangup (DataSource
+	Bonvoice), a CallerDesk Call Report (it has a CallSid), else a MyOperator event."""
+	if bonvoice.is_event(event):
+		return bonvoice.parse_report(event)
 	if callerdesk.is_report(event):
 		return callerdesk.parse_report(event, agent_number_tails())
 	return myoperator.parse_event(event)
@@ -459,6 +470,8 @@ def process_call(call: str) -> None:
 	parsed = parse_call(json.loads(doc.payload or "{}")) or {}
 	started = pending_call(doc.reference_id)
 	doc.agent = doc.agent or started.get("user") or map_agent(parsed.get("agent"))
+	# a click-to-call the telecaller never picked up has no report of the lead's leg
+	doc.customer_number = doc.customer_number or started.get("number")
 	if not doc.lead:
 		doc.lead = started.get("lead") or find_lead(doc.customer_number)
 	if not doc.lead and doc.direction == INCOMING and cint(setting("telephony_create_leads")):
@@ -715,8 +728,8 @@ def agent_of(user: str):
 
 def can_call(user: str | None = None) -> bool:
 	"""Telephony is on and the person has a sales role and a number to ring (MyOperator: a user ID
-	or a mobile; CallerDesk: a CallerDesk number or a mobile): the app's click_to_call
-	capability and the hub's can_call."""
+	or a mobile; CallerDesk: a CallerDesk number or a mobile; Bonvoice: a mobile): the app's
+	click_to_call capability and the hub's can_call."""
 	from tbo_smart.api.mobile.capabilities import CRM_ROLES  # it imports this module
 
 	user = user or frappe.session.user
@@ -727,6 +740,8 @@ def can_call(user: str | None = None) -> bool:
 		return False
 	if provider() == CALLERDESK:
 		return bool(normalise_phone(agent.callerdesk_number) or normalise_phone(agent.mobile))
+	if provider() == BONVOICE:
+		return bool(normalise_phone(agent.mobile))
 	return bool((agent.myoperator_user_id or "").strip() or normalise_phone(agent.mobile))
 
 
@@ -851,12 +866,12 @@ def reconcile_callerdesk() -> None:
 
 
 def note_unknown_event(event: dict) -> None:
-	"""Log, once a day, the field names (never the values) of a CallerDesk event this site can't
+	"""Log, once a day, the field names (never the values) of a provider's event this site can't
 	read, so the shape of an undocumented event can be learnt."""
 	key = frappe.cache.make_key("tbo_smart:telephony:unknown_event")
 	if frappe.cache.set(key, 1, nx=True, ex=24 * 60 * 60):  # nosemgrep
 		frappe.log_error(
-			title="CallerDesk event not read", message=", ".join(sorted(str(field) for field in event))
+			title=f"{provider()} event not read", message=", ".join(sorted(str(field) for field in event))
 		)
 
 
@@ -883,17 +898,20 @@ def store_missing_calls(start_date: str, end_date: str) -> int:
 
 def refresh_my_call(reference_id: str) -> dict:
 	"""For the hub's box, when it can no longer see a call: look for the session user's own
-	recent calls in CallerDesk's call report ({stored}). Only the person who placed the call may
-	ask, at most once every RECONCILE_USER_SECONDS."""
+	recent calls in CallerDesk's call report, or for this click-to-call's legs at Bonvoice
+	({stored}). Only the person who placed the call may ask, at most once every
+	RECONCILE_USER_SECONDS."""
 	placed = pending_call(reference_id)
 	if placed.get("user") != frappe.session.user:
 		frappe.throw(_("This isn't your call."), frappe.PermissionError)
-	if not telephony_enabled() or provider() != CALLERDESK:
+	if not telephony_enabled() or provider() not in (CALLERDESK, BONVOICE):
 		return {"stored": 0}
 	key = frappe.cache.make_key(RECONCILE_USER_KEY.format(frappe.session.user))
 	locked = frappe.cache.set(key, 1, nx=True, ex=RECONCILE_USER_SECONDS)  # nosemgrep
 	if not locked:
 		return {"stored": 0}
+	if provider() == BONVOICE:
+		return {"stored": store_bonvoice_call(reference_id)}
 	rows = callerdesk.fetch_call_list(str(add_days(today(), -1)), str(today()))
 	mine = agent_tails(frappe.session.user)
 	cutoff = add_to_date(now_datetime(), seconds=-REFERENCE_SECONDS)
@@ -911,6 +929,43 @@ def refresh_my_call(reference_id: str) -> dict:
 		if report and not closed_call(report["CallSid"]) and is_stored(receive(report)):
 			stored += 1
 	return {"stored": stored}
+
+
+def reconcile_bonvoice() -> None:
+	"""Scheduled every 10 minutes: Bonvoice has no list of calls, so look up each click-to-call of
+	the last day that its live events opened and no Call Hangup has closed for
+	BONVOICE_STUCK_MINUTES, by its eventID."""
+	if not telephony_enabled() or provider() != BONVOICE or not secret("bonvoice_api_token"):
+		return
+	key = frappe.cache.make_key(RECONCILE_LOCK_KEY)
+	if not frappe.cache.set(key, 1, nx=True, ex=RECONCILE_LOCK_SECONDS):  # nosemgrep
+		return
+	open_calls = frappe.get_all(
+		DOCTYPE,
+		filters={
+			"direction": OUTGOING,
+			"last_event": LIVE_EVENT,
+			"reference_id": ("is", "set"),
+			"modified": ("<", add_to_date(now_datetime(), minutes=-BONVOICE_STUCK_MINUTES)),
+			"creation": (">", add_days(now_datetime(), -1)),
+		},
+		pluck="reference_id",
+	)
+	for reference_id in open_calls:
+		try:
+			store_bonvoice_call(reference_id)
+		except bonvoice.BonvoiceError as e:
+			frappe.log_error(title="Bonvoice call log", message=str(e))
+			return
+
+
+def store_bonvoice_call(reference_id: str) -> int:
+	"""Store the click-to-call's ended legs at Bonvoice through the normal `receive` path; 1 when
+	that closed the call, else 0."""
+	if closed_call(reference_id):
+		return 0
+	stored = [is_stored(receive(leg)) for leg in bonvoice.fetch_call_legs(reference_id)]
+	return 1 if any(stored) else 0
 
 
 def is_stored(answer: dict) -> bool:
@@ -998,7 +1053,7 @@ def live_call_rows() -> list | None:
 
 
 def click_to_call(lead: str, number: str | None = None) -> dict:
-	"""Ask the provider (MyOperator or CallerDesk) to ring the session user's phone, then the
+	"""Ask the provider (MyOperator, CallerDesk or Bonvoice) to ring the session user's phone, then the
 	lead's number (one of the lead's own numbers; default its mobile)."""
 	name = provider()
 	if not telephony_enabled():
@@ -1010,7 +1065,7 @@ def click_to_call(lead: str, number: str | None = None) -> dict:
 		frappe.throw(
 			_("You aren't set up for calling yet. Ask an admin to add you under Settings → Telephony.")
 		)
-	missing = (callerdesk if name == CALLERDESK else myoperator).missing_call_settings()
+	missing = {CALLERDESK: callerdesk, BONVOICE: bonvoice}.get(name, myoperator).missing_call_settings()
 	if missing:
 		frappe.throw(_("Telephony isn't set up yet: add {0}.").format(", ".join(missing)))
 	customer = lead_number(lead, number)
@@ -1021,6 +1076,11 @@ def click_to_call(lead: str, number: str | None = None) -> dict:
 		if name == CALLERDESK:
 			request_id = place_callerdesk_call(lead, user, customer, agent)
 			reference_id = request_id
+		elif name == BONVOICE:
+			# our eventID is the reference: both legs' webhooks carry it
+			reference_id = request_id = bonvoice.new_event_id()
+			remember_call(reference_id, lead, user, customer)
+			bonvoice.place_call(bonvoice.click_to_call_body(customer, agent.mobile, reference_id))
 		else:
 			reference_id = str(uuid4())
 			remember_call(reference_id, lead, user)
@@ -1045,11 +1105,11 @@ def click_to_call(lead: str, number: str | None = None) -> dict:
 	}
 
 
-def remember_call(reference_id: str, lead: str, user: str) -> None:
-	"""The lead and agent a click-to-call was for, until its call report arrives."""
+def remember_call(reference_id: str, lead: str, user: str, number: str | None = None) -> None:
+	"""The lead, agent and number a click-to-call was for, until its call report arrives."""
 	frappe.cache.set_value(
 		REFERENCE_KEY.format(reference_id),
-		{"lead": lead, "user": user, "at": str(now_datetime())},
+		{"lead": lead, "user": user, "number": number, "at": str(now_datetime())},
 		expires_in_sec=REFERENCE_SECONDS,
 	)
 

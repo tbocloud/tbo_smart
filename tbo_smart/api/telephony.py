@@ -1,10 +1,12 @@
-"""Telephony through MyOperator or CallerDesk (docs/telephony-myoperator.md §4,
-docs/telephony-callerdesk.md).
+"""Telephony through MyOperator, CallerDesk or Bonvoice (docs/telephony-myoperator.md §4,
+docs/telephony-callerdesk.md, docs/telephony-bonvoice.md).
 
 - `myoperator_webhook`: MyOperator's Webhooks v2 (guest, rate limited, the shared secret in the
   X-Webhook-Token header is the only key).
 - `callerdesk_webhook`: CallerDesk's Call Report (guest, rate limited, the long token in the
   webhook's address is the only key).
+- `bonvoice_webhook`: Bonvoice's Call Notification and Call Hangup (guest, rate limited, the
+  webhook secret in the X-Webhook-Token header is the only key, as MyOperator's).
 - `click_to_call`, `call_recording`: for a salesperson, or for the hub's integration user acting
   for one (`acting_user`, as in tbo_smart.api.hub_leads).
 - The settings (`get_settings`, `save_settings`, `test_connection`, `regenerate_webhook_secret`):
@@ -24,8 +26,10 @@ from frappe.rate_limiter import rate_limit
 from tbo_smart.api.hub_leads import acting_as
 from tbo_smart.api.mobile.crm import get_crm_users
 from tbo_smart.telephony import (
+	BONVOICE,
 	CALLERDESK,
 	SETTINGS,
+	bonvoice,
 	callerdesk,
 	calls,
 	myoperator,
@@ -37,11 +41,14 @@ from tbo_smart.telephony import (
 TOKEN_HEADER = "X-Webhook-Token"
 WEBHOOK_METHOD = "tbo_smart.api.telephony.myoperator_webhook"
 CALLERDESK_WEBHOOK_METHOD = "tbo_smart.api.telephony.callerdesk_webhook"
+BONVOICE_WEBHOOK_METHOD = "tbo_smart.api.telephony.bonvoice_webhook"
+BONVOICE_WEBHOOKS = ("Call Notification - JSON", "Call Hangup - JSON")
 SECRET_FIELDS = (
 	"myoperator_api_key",
 	"myoperator_secret_token",
 	"myoperator_api_token",
 	"callerdesk_api_key",
+	"bonvoice_api_token",
 )
 FIELDS = (
 	"enable_telephony",
@@ -51,6 +58,8 @@ FIELDS = (
 	"myoperator_company_id",
 	"myoperator_public_ivr_id",
 	"myoperator_caller_id",
+	"bonvoice_caller_id",
+	"bonvoice_channel_id",
 	"telephony_create_leads",
 	"telephony_fallback_owner",
 	"telephony_recording_days",
@@ -74,10 +83,7 @@ def myoperator_webhook() -> dict:
 	its call ID and processed in the background."""
 	if not telephony_enabled():
 		frappe.throw(_("Telephony is switched off."), frappe.PermissionError)
-	expected = secret("telephony_webhook_secret") or ""
-	given = frappe.get_request_header(TOKEN_HEADER) or ""
-	if not expected or not hmac.compare_digest(given.encode(), expected.encode()):
-		frappe.throw(_("Not allowed."), frappe.PermissionError)
+	require_webhook_secret()
 	try:
 		event = json.loads(frappe.request.get_data(as_text=True) or "{}")
 	except ValueError:
@@ -99,12 +105,7 @@ def callerdesk_webhook(token: str | None = None) -> dict:
 	token = frappe.request.args.get("token") or token or ""
 	if not expected or not hmac.compare_digest(token.encode(), expected.encode()):
 		frappe.throw(_("Not allowed."), frappe.PermissionError)
-	report = frappe.request.get_json(silent=True)
-	if not isinstance(report, dict):
-		# a form-encoded POST carries the same fields
-		report = frappe.request.form.to_dict() or None
-	if not isinstance(report, dict):
-		frappe.throw(_("The body must be JSON."))
+	report = webhook_body()
 	if callerdesk.is_live(report):
 		return calls.receive_live(report)
 	if not callerdesk.is_report(report):
@@ -112,6 +113,43 @@ def callerdesk_webhook(token: str | None = None) -> dict:
 		calls.note_unknown_event(report)
 		return {"ok": True, "ignored": True}
 	return calls.receive(report)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])  # the shared secret is the key - nosemgrep
+@rate_limit(limit=600, seconds=60)
+def bonvoice_webhook() -> dict:
+	"""A Bonvoice Call Hangup (a leg ended) or Call Notification (a leg started or was answered),
+	JSON or form-encoded. Only a request whose X-Webhook-Token header is the webhook secret is
+	read; nothing in the payload decides who may call this. A call is stored once by its eventID
+	(a click-to-call) or callID and processed in the background."""
+	if not telephony_enabled() or provider() != BONVOICE:
+		frappe.throw(_("Telephony is switched off."), frappe.PermissionError)
+	require_webhook_secret()
+	event = webhook_body()
+	if bonvoice.is_report(event):
+		return calls.receive(event)
+	if bonvoice.is_event(event):
+		return calls.receive_live(event)
+	calls.note_unknown_event(event)
+	return {"ok": True, "ignored": True}
+
+
+def require_webhook_secret() -> None:
+	"""The request's X-Webhook-Token header is the saved webhook secret, else "Not allowed"."""
+	expected = secret("telephony_webhook_secret") or ""
+	given = frappe.get_request_header(TOKEN_HEADER) or ""
+	if not expected or not hmac.compare_digest(given.encode(), expected.encode()):
+		frappe.throw(_("Not allowed."), frappe.PermissionError)
+
+
+def webhook_body() -> dict:
+	"""The webhook's fields: a JSON body, else the same fields form-encoded."""
+	body = frappe.request.get_json(silent=True)
+	if not isinstance(body, dict):
+		body = frappe.request.form.to_dict() or None
+	if not isinstance(body, dict):
+		frappe.throw(_("The body must be JSON."))
+	return body
 
 
 # ---------- calling and listening ----------
@@ -124,7 +162,7 @@ def click_to_call(lead: str, number: str | None = None, acting_user: str | None 
 	with acting_as(acting_user):
 		try:
 			return calls.click_to_call(lead, number)
-		except (myoperator.MyOperatorError, callerdesk.CallerDeskError) as e:
+		except (myoperator.MyOperatorError, callerdesk.CallerDeskError, bonvoice.BonvoiceError) as e:
 			# through frappe.throw, so the provider's reason reaches the hub and the app as a
 			# message; a bare raise arrived there as "the ERP site ran into a problem (417)"
 			frappe.throw(str(e), exc=type(e))
@@ -143,11 +181,12 @@ def get_call_status(reference_id: str, acting_user: str | None = None) -> dict:
 def refresh_call(reference_id: str, acting_user: str | None = None) -> dict:
 	"""For the hub's call box when it can't see a call any more (its webhook may have been
 	missed): look the person's own recent calls up in CallerDesk's call report and store the
-	ones missing. {stored}. Only the person who placed the call may ask; MyOperator: {stored: 0}."""
+	ones missing (Bonvoice: this call's legs). {stored}. Only the person who placed the call may
+	ask; MyOperator: {stored: 0}."""
 	with acting_as(acting_user):
 		try:
 			return calls.refresh_my_call(reference_id)
-		except callerdesk.CallerDeskError as e:
+		except (callerdesk.CallerDeskError, bonvoice.BonvoiceError) as e:
 			frappe.throw(str(e), exc=type(e))
 
 
@@ -202,7 +241,9 @@ def require_manager() -> None:
 
 
 def webhook_url() -> str:
-	return frappe.utils.get_url(f"/api/method/{WEBHOOK_METHOD}")
+	"""Where MyOperator (or Bonvoice, when it is chosen) sends its webhooks with the secret header."""
+	method = BONVOICE_WEBHOOK_METHOD if provider() == BONVOICE else WEBHOOK_METHOD
+	return frappe.utils.get_url(f"/api/method/{method}")
 
 
 def callerdesk_webhook_url() -> str | None:
@@ -227,7 +268,11 @@ def settings_payload() -> dict:
 			field: masked(secret(field))
 			for field in (*SECRET_FIELDS, "telephony_webhook_secret", "callerdesk_webhook_token")
 		},
-		"webhook": {"url": webhook_url(), "header": TOKEN_HEADER, "events": list(myoperator.CALL_EVENTS)},
+		"webhook": {
+			"url": webhook_url(),
+			"header": TOKEN_HEADER,
+			"events": list(BONVOICE_WEBHOOKS if provider() == BONVOICE else myoperator.CALL_EVENTS),
+		},
 		"users": [{"email": row.user, "full_name": row.full_name} for row in get_crm_users(None)],
 	}
 
@@ -299,10 +344,12 @@ def regenerate_callerdesk_token(acting_user: str | None = None) -> dict:
 def test_connection(acting_user: str | None = None) -> dict:
 	"""Checks the saved settings without placing a call: the calling fields are there and, for
 	MyOperator, the API token lists its users (returned, to fill the mapping). CallerDesk has no
-	call that checks the key without placing a call, so it only checks the fields.
-	{ok, message, missing, users}."""
+	call that checks the key without placing a call, so it only checks the fields; Bonvoice's
+	token reads its route list. {ok, message, missing, users}."""
 	with settings_caller(acting_user):
 		require_manager()
+		if provider() == BONVOICE:
+			return test_bonvoice()
 		if provider() == CALLERDESK:
 			missing = callerdesk.missing_call_settings()
 			message = (
@@ -324,3 +371,19 @@ def test_connection(acting_user: str | None = None) -> dict:
 			else _("MyOperator answered with {0} users. Click-to-call is set up.").format(len(users))
 		)
 		return {"ok": not missing, "message": message, "missing": missing, "users": users}
+
+
+def test_bonvoice() -> dict:
+	"""The calling fields are there and Bonvoice accepts the token (its route list places no call)."""
+	missing = bonvoice.missing_call_settings()
+	if secret("bonvoice_api_token"):
+		try:
+			bonvoice.check_token()
+		except bonvoice.BonvoiceError as e:
+			return {"ok": False, "message": str(e), "missing": missing, "users": []}
+	message = (
+		_("Bonvoice still needs: {0}.").format(", ".join(missing))
+		if missing
+		else _("Bonvoice accepted the token. Place a test call to check the numbers.")
+	)
+	return {"ok": not missing, "message": message, "missing": missing, "users": []}

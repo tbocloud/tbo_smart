@@ -2966,6 +2966,7 @@ TEST_MYOPERATOR_TOKEN = "mo-test-api-token"
 TEST_CALLERDESK_KEY = "cd-test-authcode"
 TEST_CALLERDESK_TOKEN = "cd-test-webhook-token-0123456789abcdef"
 CALLERDESK_SECRETS = ("callerdesk_api_key", "callerdesk_webhook_token")
+TEST_BONVOICE_TOKEN = "bv-test-api-token"
 TELEPHONY_SECRETS = (
 	"myoperator_api_key",
 	"myoperator_secret_token",
@@ -3006,9 +3007,14 @@ def disable_telephony() -> None:
 	"""Telephony and the AI call summary off, MyOperator chosen, no provider secrets, no people
 	mapped."""
 	set_smart_lead_settings(
-		enable_telephony=0, enable_call_summary=0, telephony_provider="MyOperator", callerdesk_group=None
+		enable_telephony=0,
+		enable_call_summary=0,
+		telephony_provider="MyOperator",
+		callerdesk_group=None,
+		bonvoice_caller_id=None,
+		bonvoice_channel_id=None,
 	)
-	for field in (*TELEPHONY_SECRETS, *CALLERDESK_SECRETS):
+	for field in (*TELEPHONY_SECRETS, *CALLERDESK_SECRETS, "bonvoice_api_token"):
 		store_settings_secret(field, None)
 	set_telephony_agents(())
 
@@ -3028,6 +3034,22 @@ def enable_callerdesk(agents: list[dict] | tuple = (), **values) -> None:
 	)
 	for field, value in zip(CALLERDESK_SECRETS, (TEST_CALLERDESK_KEY, TEST_CALLERDESK_TOKEN), strict=True):
 		store_settings_secret(field, value)
+
+
+def enable_bonvoice(agents: list[dict] | tuple = (), **values) -> None:
+	"""Telephony on through Bonvoice: the token TEST_BONVOICE_TOKEN, caller ID 8000000000 on
+	channel 11, the webhook secret TEST_WEBHOOK_SECRET, the `agents` mapping rows ({user,
+	mobile}) and any other settings in `values`."""
+	enable_telephony(
+		agents,
+		**{
+			"telephony_provider": "Bonvoice",
+			"bonvoice_caller_id": "8000000000",
+			"bonvoice_channel_id": "11",
+			**values,
+		},
+	)
+	store_settings_secret("bonvoice_api_token", TEST_BONVOICE_TOKEN)
 
 
 def set_telephony_agents(agents: list[dict] | tuple) -> None:
@@ -3252,6 +3274,81 @@ def post_callerdesk_webhook(report: dict, token: str | None = TEST_CALLERDESK_TO
 	try:
 		# as Frappe calls it for a JSON body: the address's token is not passed as an argument
 		return call_as_guest(telephony.callerdesk_webhook)
+	finally:
+		frappe.local.request, frappe.local.request_ip = previous
+
+
+def bonvoice_hangup(**fields) -> dict:
+	"""A Bonvoice Call Hangup (JSON) shaped like the documented one: the caller's leg (A) of an
+	answered incoming call from 9876543210, answered by the agent 9000000001, 82 seconds long
+	(times in India time). `fields` override any of it."""
+	return {
+		"SourceNumber": "9876543210",
+		"DestinationNumber": "9000000001",
+		"DisplayNumber": "4800000000",
+		"StartTime": "2026-12-02 10:58:04",
+		"EndTime": "2026-12-02 10:59:26",
+		"DataSource": "Bonvoice",
+		"callType": "2",
+		"AccountID": "",
+		"callID": "BV-IN-1",
+		"Direction": "Inbound",
+		"Leg": "A",
+		"Status": "ANSWERED",
+		"AgentStatus": "",
+		"ResourceURL": "",
+		"DTMF": "",
+		"eventID": "",
+		"callBackParentID": None,
+		"callBackParams": {},
+		**fields,
+	}
+
+
+def bonvoice_outgoing_hangup(event_id: str, **fields) -> dict:
+	"""The lead's leg (B) of a Bonvoice click-to-call `event_id`, answered: the caller ID rang
+	9876543210. `fields` override any of it."""
+	return bonvoice_hangup(
+		**{
+			"SourceNumber": "8000000000",
+			"DestinationNumber": "9876543210",
+			"callID": f"{event_id}-B",
+			"Direction": "OutBound",
+			"Leg": "B",
+			"eventID": event_id,
+			**fields,
+		}
+	)
+
+
+def bonvoice_notification(**fields) -> dict:
+	"""A Bonvoice Call Notification (no EndTime, no ResourceURL): an incoming call from
+	9876543210 starting to ring the agent 9000000001 (callType 0). `fields` override any of it."""
+	event = bonvoice_hangup(**{"callType": "0", **fields})
+	for field in ("EndTime", "ResourceURL", "DTMF"):
+		event.pop(field, None)
+	return event
+
+
+def post_bonvoice_webhook(event: dict, token: str | None = TEST_WEBHOOK_SECRET):
+	"""Call the Bonvoice webhook as Guest with `event` as the JSON body and `token` in
+	X-Webhook-Token (None: no header); then return to the session user."""
+	from tbo_smart.api import telephony
+
+	headers = {"X-Webhook-Token": token} if token is not None else {}
+	environ = EnvironBuilder(
+		method="POST",
+		base_url="https://tbosmart.test",
+		path="/api/method/tbo_smart.api.telephony.bonvoice_webhook",
+		data=json.dumps(event),
+		content_type="application/json",
+		headers=headers,
+	).get_environ()
+	previous = getattr(frappe.local, "request", None), getattr(frappe.local, "request_ip", None)
+	frappe.local.request = WerkzeugRequest(environ)
+	frappe.local.request_ip = "127.0.0.1"
+	try:
+		return call_as_guest(telephony.bonvoice_webhook)
 	finally:
 		frappe.local.request, frappe.local.request_ip = previous
 
