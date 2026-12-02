@@ -167,7 +167,7 @@ class TBOSmartSettings(Document):
 
 	def validate_telephony(self):
 		"""One mapping row per person, each with a number to ring: a MyOperator user ID, a CallerDesk
-		number or a mobile."""
+		number or a mobile (Bonvoice rings the mobile)."""
 		seen = set()
 		for row in self.get("telephony_agents") or []:
 			if row.user in seen:
