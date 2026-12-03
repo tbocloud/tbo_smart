@@ -570,7 +570,8 @@ class Chain:
 
 
 DEFAULT_CHAIN = Chain()
-# a lead with no type, or an ERP / Software one, goes through the default chain
+# a lead with no type, an ERP / Software one or an ERP + Digital Marketing one goes through the
+# default chain: the ERP work needs its plan and UAT, and the strategy proposal is the same chain's
 CHAINS = {
 	CONTENT_LEAD: Chain(types=(PROPOSAL,), project_after=PROPOSAL, uat=False, template=STRATEGY_TEMPLATE)
 }

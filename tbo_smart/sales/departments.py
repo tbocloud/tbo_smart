@@ -14,7 +14,8 @@ from tbo_smart.sales.call_batches import settings as call_settings
 
 DEPARTMENT = "TBO Lead Department"
 DEPARTMENT_USER = "TBO Lead Department User"
-LEAD_TYPES = ("ERP / Software", "Content / Digital Marketing")
+# a lead sold both goes through the ERP / Software document chain (lead_pipeline.document_types)
+LEAD_TYPES = ("ERP / Software", "Content / Digital Marketing", "ERP + Digital Marketing")
 MANAGER_ROLES = {"System Manager", "Sales Manager"}
 ASSIGNMENTS = ("Manual", "Round robin")
 # what a member row keeps besides the user: their own cap and call plan

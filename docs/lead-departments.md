@@ -2,8 +2,11 @@
 
 Leads belong to a department (GrowthX and the like) that admins create. The department's
 **heads** see every lead of it; the people who follow a lead (its owner, or anyone it is
-assigned to) see theirs. Each lead is also one of two types: **ERP / Software** or
-**Content / Digital Marketing**. Phase 1 is the data, the visibility rule and the hub API; the
+assigned to) see theirs. Each lead is also one of three types: **ERP / Software**,
+**Content / Digital Marketing**, or **ERP + Digital Marketing** for a client buying both
+(2026-12-03). A lead of the third type goes through the ERP / Software document chain
+(`lead_pipeline.document_types.CHAINS` has no entry for it), and the hub opens both discovery
+checklists for it. Phase 1 is the data, the visibility rule and the hub API; the
 hub's screens come after.
 
 ## 1. Data

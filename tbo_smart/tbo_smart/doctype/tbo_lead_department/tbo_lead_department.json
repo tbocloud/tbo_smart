@@ -53,7 +53,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Lead type",
-   "options": "ERP / Software\nContent / Digital Marketing",
+   "options": "ERP / Software\nContent / Digital Marketing\nERP + Digital Marketing",
    "reqd": 1
   },
   {
@@ -239,7 +239,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-11 18:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tbo Smart",
  "name": "TBO Lead Department",
