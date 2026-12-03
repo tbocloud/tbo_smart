@@ -607,7 +607,8 @@ focus ring, 44px targets.
 2. Its quotation goes out with it (`quotations.mark_sent(…, "Email")`); without one the lead moves
    to Proposal Sent.
 3. An email to the lead (or `recipients`) with the message and the link (and with `attach_pdf`
-   the PDF), as a Communication on the lead's timeline.
+   the PDF), copying `cc` (comma-separated addresses, optional; added 2026-12-03 at the owner's
+   request), as a Communication on the lead's timeline.
 4. The proposal becomes **Sent** with `sent_on` and `sent_to`; uploads it doesn't show are deleted.
    Sending again resends the same link.
 

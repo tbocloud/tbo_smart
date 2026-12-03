@@ -58,7 +58,7 @@ otherwise) and count against the day's limit (417 "Today's AI proposal runs are 
 | `get_pricing_form` | GET | `name`, `acting_user` | the quotation builder (`lead_quotation.get_quotation_form`) |
 | `save_pricing` | POST | `name`, `values` (JSON, `lead_quotation.save_quotation`'s values), `acting_user` | `Proposal` |
 | `request_approval` | POST | `name`, `reason`, `acting_user` | `Proposal` |
-| `send_proposal` | POST | `name`, `recipients?`, `message?`, `attach_pdf` (0/1), `acting_user` | `Proposal` |
+| `send_proposal` | POST | `name`, `recipients?`, `message?`, `attach_pdf` (0/1), `cc?` (comma-separated), `acting_user` | `Proposal` |
 | `create_revision` | POST | `name`, `acting_user` | the new `Proposal` |
 | `save_template` | POST | `data` (JSON `Template`, `name` blank for a new one), `acting_user` | `Options` |
 | `set_default_letter_head` | POST | `letter_head?`, `acting_user` | `Options` |

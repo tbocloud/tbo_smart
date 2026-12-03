@@ -876,13 +876,14 @@ def send_proposal(
 	recipients: str | None = None,
 	message: str | None = None,
 	attach_pdf: int | str = 0,
+	cc: str | None = None,
 	acting_user: str | None = None,
 ) -> dict:
-	"""Email the client the link (and the PDF with `attach_pdf`). Refused with the reasons while
-	anything blocks it (`send_blockers`), e.g. pricing waiting for approval."""
+	"""Email the client the link (and the PDF with `attach_pdf`), copying `cc`. Refused with the
+	reasons while anything blocks it (`send_blockers`), e.g. pricing waiting for approval."""
 	with acting_as(acting_user):
 		doc = get_doc(name, "write")
-		p.send(doc, recipients, message, bool(cint(attach_pdf)))
+		p.send(doc, recipients, message, bool(cint(attach_pdf)), cc)
 		return payload(doc)
 
 
