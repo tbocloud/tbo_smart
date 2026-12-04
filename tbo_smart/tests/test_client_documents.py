@@ -9,13 +9,14 @@ from frappe.utils import add_days, getdate, nowdate
 from tbo_smart.api import hub_leads, lead_quotation
 from tbo_smart.api import hub_proposals as hub
 from tbo_smart.api import proposal_page as page
-from tbo_smart.lead_pipeline import brd, srs, won
+from tbo_smart.lead_pipeline import brd, srs
 from tbo_smart.lead_pipeline import client_documents as documents
 from tbo_smart.lead_pipeline import document_types as kinds
 from tbo_smart.lead_pipeline import proposals as p
 from tbo_smart.lead_pipeline import quotations as q
 from tbo_smart.lead_pipeline.statuses import CLOSED_WON, NEGOTIATION
 from tbo_smart.lead_pipeline.transitions import advance_lead
+from tbo_smart.sales.stages import won_refusal
 from tbo_smart.test_utils import (
 	accept_as_client,
 	assign_lead_to,
@@ -1428,11 +1429,11 @@ class TestProposalBeforeWon(ClientDocumentTestCase):
 		frappe.set_user("Administrator")
 		self.assertTrue(advance_lead(self.lead, CLOSED_WON, "quotation accepted"))
 		self.assertEqual(self.stage(), CLOSED_WON)
-		# Convert by hand (pipeline off) wins it too: asked as a person is
+		# with the pipeline off Proposals is off too (it needs Quotations, which need the pipeline),
+		# so Convert by hand isn't asked: nothing could be sent from here to answer it
 		disable_lead_pipeline()
 		other = make_lead(BDE, "Ravi Kumar", company_name=f"Kochi Traders {frappe.generate_hash(length=6)}")
-		frappe.set_user(BDE)
-		self.assertRaisesRegex(frappe.ValidationError, "Send the proposal", won.convert_lead, other)
+		self.assertIsNone(won_refusal(other))
 		frappe.set_user(HUB)
 		# Proposals off: nothing to send, nothing asked
 		disable_proposals()

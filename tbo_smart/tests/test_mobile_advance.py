@@ -1,6 +1,8 @@
 from unittest.mock import patch
 
+import erpnext
 import frappe
+from frappe.permissions import add_user_permission
 from frappe.tests.utils import FrappeTestCase
 
 from tbo_smart.api.mobile import ess, manager
@@ -29,8 +31,10 @@ class TestMobileAdvance(FrappeTestCase):
 		self.staff = make_staff(STAFF, expense_approver=APPROVER)
 		self.other = make_staff(OTHER)
 		make_staff(IDLE_APPROVER, ["Expense Approver"])
-		# No Employee, so no User Permission narrows what HR reads.
+		# No Employee, so no Employee User Permission narrows what HR reads; the Company one
+		# is what puts the company in their hands (manager.approver_companies)
 		make_user(HR_USER, ["HR User", "Expense Approver"])
+		add_user_permission("Company", erpnext.get_default_company(), HR_USER, ignore_permissions=True)
 		frappe.set_user(STAFF)
 
 	def tearDown(self):

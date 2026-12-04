@@ -1386,6 +1386,8 @@ def decide(
 	}
 	who = name or email_address or client_name(doc)
 	noun = kinds.words(spec.name)["noun"]
+	# the line reads the answer (its reason), so the doc carries it before the line is written
+	doc.update(values)
 	record_decision(doc, spec, accept, values, decision_line(spec, accept, who, noun, doc))
 
 
@@ -1941,7 +1943,8 @@ def short_subsection(parts: list[dict], index: int) -> bool:
 		and parts[index]["kind"] == "heading"
 		and parts[index + 1]["kind"] == "text"
 		and len(" ".join(parts[index + 1]["lines"])) <= SHORT_TEXT
-		and (index + 2 >= len(parts) or parts[index + 2]["kind"] == "heading")
+		# what comes next starts something else: a heading, or a callout (always its own box)
+		and (index + 2 >= len(parts) or parts[index + 2]["kind"] in ("heading", "callout"))
 	)
 
 

@@ -7,7 +7,13 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from tbo_smart.api.mobile import capabilities, crm, manager
-from tbo_smart.test_utils import make_leave_application, make_leave_type, make_staff, make_user
+from tbo_smart.test_utils import (
+	ensure_company_holiday_list,
+	make_leave_application,
+	make_leave_type,
+	make_staff,
+	make_user,
+)
 
 HR = "iso.hr@tbosmart.test"
 STAFF = "iso.staff@tbosmart.test"
@@ -29,6 +35,8 @@ def other_company() -> str:
 				"country": "United Arab Emirates",
 			}
 		).insert(ignore_permissions=True)
+	# leave there needs a holiday list too (the test list isn't tied to a company)
+	frappe.db.set_value("Company", OTHER_COMPANY, "default_holiday_list", ensure_company_holiday_list())
 	return OTHER_COMPANY
 
 
@@ -70,7 +78,10 @@ class TestMobileIsolation(FrappeTestCase):
 		make_staff(SELLER, ["Sales User"])
 		make_staff(OTHER_SELLER, ["Sales User"])
 		frappe.set_user(OTHER_SELLER)
-		prospect = frappe.get_doc({"doctype": "Prospect", "company_name": "Isolation Client LLC"}).insert()
+		# made as the colleague (they own it); whether a Sales User may create Prospects isn't the point
+		prospect = frappe.get_doc({"doctype": "Prospect", "company_name": "Isolation Client LLC"}).insert(
+			ignore_permissions=True
+		)
 		frappe.set_user(SELLER)
 		self.assertNotIn(prospect.name, {row["name"] for row in crm.get_organizations()["data"]})
 		with self.assertRaises(frappe.PermissionError):

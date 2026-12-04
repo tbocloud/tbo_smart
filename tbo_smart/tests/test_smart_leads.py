@@ -640,7 +640,8 @@ class TestNotes(SmartLeadsTestCase):
 				{
 					"lines": [
 						"Ajith runs Thrissur Gold House and wants billing.",
-						"He was Interested before the migration; 12 calls so far.",
+						# an invented count: not one a date can give (in December, 12 is a fact)
+						"He was Interested before the migration; 47 calls so far.",
 						"Call him and offer a demo.",
 					]
 				}
