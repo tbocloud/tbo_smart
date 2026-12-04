@@ -97,6 +97,15 @@ LIVE_STATES = {RINGING: "ringing", AGENT_PICKED: "ringing_lead", ON_CALL: "on_ca
 MAX_RECORDING_BYTES = 50 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 60
 PHONE_FIELDS = ("mobile_no", "phone", "whatsapp_no")
+# how an audio file starts, and the extension it is saved with
+AUDIO_SIGNATURES = (
+	(b"RIFF", "wav"),
+	(b"ID3", "mp3"),
+	(b"\xff\xfb", "mp3"),
+	(b"\xff\xf3", "mp3"),
+	(b"\xff\xf2", "mp3"),
+	(b"OggS", "ogg"),
+)
 CALL_BACK_PREFIX = "Call back"
 Replace = CustomFunction("REPLACE", ["text", "old", "new"])
 
@@ -764,7 +773,7 @@ def fetch_recording(call: str) -> None:
 	recording = frappe.get_doc(
 		{
 			"doctype": "File",
-			"file_name": f"call-{doc.name}.{recording_extension(doc.recording_filename)}",
+			"file_name": f"call-{doc.name}.{recording_extension(doc.recording_filename, content)}",
 			"attached_to_doctype": DOCTYPE,
 			"attached_to_name": doc.name,
 			"attached_to_field": "recording",
@@ -783,8 +792,14 @@ def fetch_recording(call: str) -> None:
 		)
 
 
-def recording_extension(link: str) -> str:
-	"""The audio format in a recording link (CallerDesk's are WAV), else mp3."""
+def recording_extension(link: str, content: bytes = b"") -> str:
+	"""The audio format: by the file's first bytes (Bonvoice's links have no extension and serve
+	WAV), else by the link (CallerDesk's are WAV), else mp3."""
+	for signature, extension in AUDIO_SIGNATURES:
+		if content.startswith(signature):
+			return extension
+	if content[4:8] == b"ftyp":
+		return "m4a"
 	extension = link.split("?")[0].rsplit(".", 1)[-1].lower() if "." in link.rsplit("/", 1)[-1] else ""
 	return extension if extension in ("mp3", "wav", "ogg", "m4a") else "mp3"
 

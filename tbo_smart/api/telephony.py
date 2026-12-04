@@ -125,7 +125,7 @@ def bonvoice_webhook() -> dict:
 	if not telephony_enabled() or provider() != BONVOICE:
 		frappe.throw(_("Telephony is switched off."), frappe.PermissionError)
 	require_webhook_secret()
-	event = webhook_body()
+	event = bonvoice.without_secrets(webhook_body())
 	if bonvoice.is_report(event):
 		return calls.receive(event)
 	if bonvoice.is_event(event):

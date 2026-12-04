@@ -1,6 +1,7 @@
-# Telephony through Bonvoice (living spec, v1.0)
+# Telephony through Bonvoice (living spec, v1.1)
 
-**Status:** built 2026-12-02, not yet tried with a real call. Behind TBO Smart Settings →
+**Status:** built 2026-12-02; the first real incoming call landed on its lead with its recording on
+2026-12-04; click-to-call not yet tried with a real call. Behind TBO Smart Settings →
 **Telephony → Telephony provider = Bonvoice**, off by default (MyOperator stays the default
 provider). Telecallers' calls through Bonvoice (pbx.bonvoice.com) land on the lead by themselves,
 with their recordings, exactly as MyOperator and CallerDesk calls do (`telephony-myoperator.md`
@@ -33,17 +34,16 @@ read in full on 2026-12-02) and Bonvoice support's answers of 2026-12-02. Bonvoi
 | Times | India time (support). |
 | Agent of an incoming call | `DestinationNumber` (support). |
 | Recordings | Kept in Bonvoice's cloud for about 3–6 months (support), so they are downloaded here. |
+| AccountID | Carries **our API token** in every call log (seen on the first real call, 2026-12-04): `bonvoice.without_secrets` drops it before anything is stored, and the patch `scrub_bonvoice_account_id` drops it from calls stored before. |
+| First real incoming call (2026-12-04) | No `Leg`; `DestinationNumber` the agent with a trunk 0 (`09…`); `CallDuration` the talk time (20 s of a 49 s StartTime–EndTime); `ResourceURL` an `https://` link with no extension that downloads **without the token** and serves **WAV**; times `yyyy-mm-dd hh:mm:ss`. Extra fields: `Network`, `TransferAgent`, `HangupBy`, `callerCountryCode`. |
 | Lookups | `GET get-autocall-log/<eventID>/` (a click-to-call's legs), `GET get-call-record/<callID>/`, `GET external-route-list/` (docs). There is **no list of calls by date** and **no hang-up API**. |
 
-### 1.2 Assumed until the first real calls
+### 1.2 Assumed until the first real click-to-call
 
 - A click-to-call reports two legs under the eventID we sent: leg A the telecaller's phone, leg B
   the lead's. Leg B's `DestinationNumber` is the lead and its `Status` the lead's answer.
-- An incoming call's leg A is the caller's whole call (`SourceNumber` the caller,
-  `DestinationNumber` the agent who answered); each agent rung may also send a leg B.
-- `ResourceURL` is an `https://` link that downloads without the token. If it needs the token or is
-  `http://`, the download fails (logged as "Call recording not fetched") and must be changed.
-- `StartTime` / `EndTime` parse as date and time (any format Frappe's `get_datetime` reads).
+- With ring-all, each agent rung on an incoming call may also send a leg B (the first real
+  incoming call sent one report, without a Leg).
 
 The first real calls' payloads are kept on each TBO Call (`payload`) to check these.
 
@@ -73,6 +73,9 @@ fields form-encoded.
 - Without it, a **Call Notification** → `calls.receive_live` (the call box's live state and the
   "Incoming call" notice).
 - Anything else (no `DataSource` "Bonvoice", or no id) is logged once a day by field names.
+- `AccountID` (our API token) is dropped first, so it is never stored in a call's `payload`.
+- The recording is saved with the extension its first bytes say (`RIFF` WAV, `ID3` MP3, `OggS`,
+  `ftyp` M4A), else the link's, else mp3: Bonvoice's links have none and serve WAV.
 
 **Which TBO Call.** A click-to-call (`Direction` OutBound with an `eventID`) is one TBO Call under
 its eventID (`call_id` and `reference_id`), whichever leg reports. Any other call is one under
@@ -147,8 +150,12 @@ an unknown caller's lead, the recording, the live notice, a form-encoded body), 
 secret and the provider check, click-to-call (the body and header, refusals without the token, a
 person without a mobile, missing settings), the call's legs and live states, a telecaller who
 never picked up, a busy lead, the box's look-up and the 10-minute reconcile, and the settings
-(Bonvoice's webhook address, no token returned, Test connection).
+(Bonvoice's webhook address, no token returned, Test connection), and the first real incoming
+call's shape: the token never stored (nor kept by old calls, the patch) and its WAV recording.
 
 ## Changelog
 
 - v1.0 (2026-12-02): built from Bonvoice's documentation and support's answers.
+- v1.1 (2026-12-04): from the first real incoming call: `AccountID` (our token) is no longer
+  stored, and old calls lose it (patch); recordings are saved as the format they are (Bonvoice's
+  are WAV).
