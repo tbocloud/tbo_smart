@@ -68,7 +68,9 @@ class TestMobilePassword(FrappeTestCase):
 
 	def test_refresh_refuses_an_idle_session_and_a_disabled_user(self):
 		data = self.login()
-		frappe.db.set_value("OAuth Bearer Token", data["access_token"], "creation", add_days(now_datetime(), -31))
+		frappe.db.set_value(
+			"OAuth Bearer Token", data["access_token"], "creation", add_days(now_datetime(), -31)
+		)
 		with self.assertRaises(frappe.AuthenticationError):
 			password.refresh_password_session(data["refresh_token"])
 		data = self.login()

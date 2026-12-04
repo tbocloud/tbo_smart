@@ -102,7 +102,9 @@ class TestHrAccess(FrappeTestCase):
 			seen = self.visible(MANAGER, doctype)
 			self.assertIn(self.records[self.me][doctype], seen, doctype)
 			self.assertIn(self.records[self.colleague][doctype], seen, doctype)
-		self.assertFalse(self.visible(MANAGER, "Salary Slip") & {r["Salary Slip"] for r in self.records.values()})
+		self.assertFalse(
+			self.visible(MANAGER, "Salary Slip") & {r["Salary Slip"] for r in self.records.values()}
+		)
 		self.assertFalse(self.can_read(MANAGER, "Salary Slip", self.records[self.me]["Salary Slip"]))
 
 	def test_a_named_approver_reads_what_they_approve_only(self):

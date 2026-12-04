@@ -431,7 +431,10 @@ def check_in_my_companies(doc):
 	"""Refuses a document of a company the approver doesn't approve for."""
 	companies = approver_companies()
 	if companies is not None and doc.get("company") not in companies:
-		frappe.throw(_("You do not approve for {0}.").format(doc.get("company") or _("this company")), frappe.PermissionError)
+		frappe.throw(
+			_("You do not approve for {0}.").format(doc.get("company") or _("this company")),
+			frappe.PermissionError,
+		)
 
 
 def get_expense_approvals(employee: str) -> list[dict]:
