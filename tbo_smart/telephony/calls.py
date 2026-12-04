@@ -430,7 +430,7 @@ def parse_call(event: dict) -> dict | None:
 	"""The call in a stored or arriving provider payload: a Bonvoice Call Hangup (DataSource
 	Bonvoice), a CallerDesk Call Report (it has a CallSid), else a MyOperator event."""
 	if bonvoice.is_event(event):
-		return bonvoice.parse_report(event)
+		return bonvoice.parse_report(event, agent_number_tails())
 	if callerdesk.is_report(event):
 		return callerdesk.parse_report(event, agent_number_tails())
 	return myoperator.parse_event(event)

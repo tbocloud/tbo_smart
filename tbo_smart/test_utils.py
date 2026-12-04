@@ -3320,12 +3320,16 @@ def bonvoice_hangup(**fields) -> dict:
 
 
 def bonvoice_outgoing_hangup(event_id: str, **fields) -> dict:
-	"""The lead's leg (B) of a Bonvoice click-to-call `event_id`, answered: the caller ID rang
-	9876543210. `fields` override any of it."""
+	"""The lead's leg (B) of a Bonvoice click-to-call `event_id`, answered by the lead 9876543210
+	after the telecaller 9000000001, shaped as the first real ones (2026-12-04): the lead in
+	SourceNumber, the telecaller in DestinationNumber, their answer in AgentStatus. `fields`
+	override any of it."""
 	return bonvoice_hangup(
 		**{
-			"SourceNumber": "8000000000",
-			"DestinationNumber": "9876543210",
+			"SourceNumber": "9876543210",
+			"DestinationNumber": "9000000001",
+			"DisplayNumber": "8000000000",
+			"AgentStatus": "ANSWERED",
 			"callID": f"{event_id}-B",
 			"Direction": "OutBound",
 			"Leg": "B",

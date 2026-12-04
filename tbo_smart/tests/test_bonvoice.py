@@ -7,7 +7,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_to_date, now_datetime
 
 from tbo_smart.api import telephony as api
-from tbo_smart.patches.v1 import scrub_bonvoice_account_id
+from tbo_smart.patches.v1 import reread_bonvoice_click_to_calls, scrub_bonvoice_account_id
 from tbo_smart.telephony import bonvoice, calls
 from tbo_smart.test_utils import (
 	TEST_BONVOICE_TOKEN,
@@ -283,7 +283,7 @@ class TestClickToCall(TestBonvoice):
 		)
 		self.assertEqual(self.status_of(event_id)["state"], "on_call")
 		# the telecaller hanging up their answered leg leaves the call to the lead's leg
-		agent_leg = bonvoice_outgoing_hangup(event_id, Leg="A", DestinationNumber="9000000001")
+		agent_leg = bonvoice_outgoing_hangup(event_id, Leg="A")
 		self.assertEqual(post_bonvoice_webhook(agent_leg), {"ok": True, "ignored": True})
 		self.assertEqual(post_bonvoice_webhook(bonvoice_outgoing_hangup(event_id)), {"ok": True})
 		status = self.status_of(event_id)
@@ -296,8 +296,9 @@ class TestClickToCall(TestBonvoice):
 
 	def test_a_telecaller_who_never_picked_up_is_not_an_attempt_on_the_lead(self):
 		event_id = self.place_click_to_call()[0]["reference_id"]
+		# as the first real one (2026-12-04): Status "None", the telecaller's answer in AgentStatus
 		post_bonvoice_webhook(
-			bonvoice_outgoing_hangup(event_id, Leg="A", Status="NOANSWER", DestinationNumber="9000000001")
+			bonvoice_outgoing_hangup(event_id, Leg="A", Status="None", AgentStatus="NOANSWER")
 		)
 		call = self.call_of(event_id)
 		self.assertEqual(
@@ -306,6 +307,32 @@ class TestClickToCall(TestBonvoice):
 		)
 		self.assertIsNone(calls.call_outcome(call.status, call.provider_status))
 		self.assertEqual(self.status_of(event_id)["answered"], False)
+
+	def test_the_lead_is_the_number_that_isnt_a_telecallers(self):
+		# the first real calls put the lead in SourceNumber; the documentation, in DestinationNumber
+		for call_id, source, destination in (
+			("BV-REAL", "9876543210", "9000000001"),
+			("BV-DOCS", "9000000001", "9876543210"),
+		):
+			post_bonvoice_webhook(
+				bonvoice_outgoing_hangup(call_id, SourceNumber=source, DestinationNumber=destination)
+			)
+			self.assertEqual(self.call_of(call_id).customer_number, NUMBER)
+
+	def test_click_to_calls_stored_before_are_read_again(self):
+		event_id = self.place_click_to_call()[0]["reference_id"]
+		report = bonvoice_outgoing_hangup(event_id, Leg="A", Status="None", AgentStatus="NOANSWER")
+		post_bonvoice_webhook(report)
+		call = self.call_of(event_id)
+		# as the first version stored it
+		frappe.db.set_value(
+			"TBO Call", call.name, {"customer_number": "+919000000001", "provider_status": "agent-none"}
+		)
+		frappe.db.set_value("Event", call.event, "subject", "Unanswered call to +919000000001")
+		reread_bonvoice_click_to_calls.execute()
+		call = self.call_of(event_id)
+		self.assertEqual((call.customer_number, call.provider_status), (NUMBER, "agent-noanswer"))
+		self.assertIn(NUMBER, frappe.db.get_value("Event", call.event, "subject"))
 
 	def test_a_busy_lead_is_a_busy_attempt(self):
 		event_id = self.place_click_to_call()[0]["reference_id"]
