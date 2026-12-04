@@ -1181,17 +1181,24 @@ def has_outgoing_email() -> bool:
 	return bool(EmailAccount.find_outgoing(match_by_doctype="Lead"))
 
 
-def send(doc, recipients: str | None = None, message: str | None = None, attach_pdf: bool = False) -> None:
-	"""Email the client the link (and with `attach_pdf` the PDF), recorded as a Communication on
-	the lead. The quotation goes out with it (quotations.mark_sent: submitted, Sent to Client,
-	the lead to Proposal Sent and a follow-up); without one the lead moves to Proposal Sent."""
+def send(
+	doc,
+	recipients: str | None = None,
+	message: str | None = None,
+	attach_pdf: bool = False,
+	cc: str | None = None,
+) -> None:
+	"""Email the client the link (and with `attach_pdf` the PDF), copying `cc` (comma-separated),
+	recorded as a Communication on the lead. The quotation goes out with it (quotations.mark_sent:
+	submitted, Sent to Client, the lead to Proposal Sent and a follow-up); without one the lead
+	moves to Proposal Sent."""
 	refuse_while_blocked(doc)
 	lead = frappe.db.get_value("Lead", doc.lead, ["email_id", "lead_name", "company_name"], as_dict=True)
 	to = (recipients or lead.email_id or "").strip()
 	if not to:
 		frappe.throw(_("The lead has no email. Give the address to send it to."))
 	release(doc, "Email", to)
-	email(doc, lead, to, message, attach_pdf)
+	email(doc, lead, to, message, attach_pdf, (cc or "").strip() or None)
 
 
 def share(doc) -> str:
@@ -1248,7 +1255,7 @@ def send_price(doc, via: str) -> None:
 		advance_lead(doc.lead, PROPOSAL_SENT, _("proposal {0} sent").format(doc.name))
 
 
-def email(doc, lead, to: str, message: str | None, attach_pdf: bool) -> None:
+def email(doc, lead, to: str, message: str | None, attach_pdf: bool, cc: str | None = None) -> None:
 	from frappe.core.doctype.communication.email import make
 
 	company = frappe.db.get_value("Company", frappe.defaults.get_global_default("company"), "company_name")
@@ -1268,6 +1275,7 @@ def email(doc, lead, to: str, message: str | None, attach_pdf: bool) -> None:
 		doctype="Lead",
 		name=doc.lead,
 		recipients=to,
+		cc=cc,
 		subject=said["subject"].format(company) if company else doc.title,
 		content=content,
 		send_email=1,

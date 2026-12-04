@@ -467,8 +467,11 @@ class TestSending(ProposalTestCase):
 	def test_send_without_pricing_moves_the_lead_and_can_attach_the_pdf(self):
 		proposal = make_hub_proposal(self.lead, BDE, TEMPLATE)
 		with patch("frappe.utils.pdf.get_pdf", return_value=make_pdf_bytes()):
-			sent, make = send_hub_proposal(proposal["name"], BDE, attach_pdf=1, message="Hi Asha")
+			sent, make = send_hub_proposal(
+				proposal["name"], BDE, attach_pdf=1, message="Hi Asha", cc=" accounts@client.example "
+			)
 		self.assertEqual(make.call_args.kwargs["attachments"][0]["fname"], f"{proposal['name']}.pdf")
+		self.assertEqual(make.call_args.kwargs["cc"], "accounts@client.example")
 		self.assertIn("Hi Asha", make.call_args.kwargs["content"])
 		self.assertEqual(frappe.db.get_value("Lead", self.lead, "tbo_stage"), PROPOSAL_SENT)
 		self.assertEqual(sent["tracking"]["sent_to"], frappe.db.get_value("Lead", self.lead, "email_id"))
