@@ -35,29 +35,36 @@ def remove_user_permissions(*users):
 
 
 class TestHrAccess(FrappeTestCase):
-	def setUp(self):
+	# the records are made once for the class: FrappeTestCase rolls back only after the last
+	# test, so making them in setUp made the same leave again for every test (OverlapError)
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
 		frappe.set_user("Administrator")
-		self.manager = make_staff(MANAGER)
+		cls.manager = make_staff(MANAGER)
 		make_user(APPROVER, ["Employee", "Leave Approver"])
-		self.me = make_staff(ME, reports_to=self.manager)
-		self.colleague = make_staff(COLLEAGUE, reports_to=self.manager)
+		cls.me = make_staff(ME, reports_to=cls.manager)
+		cls.colleague = make_staff(COLLEAGUE, reports_to=cls.manager)
 		make_staff(HR, ["HR Manager"])
 		make_user(NOBODY, ["Employee"])
 		remove_user_permissions(ME, COLLEAGUE, MANAGER, APPROVER, NOBODY)
 		leave_type = make_leave_type()
 		month = get_first_day(add_months(nowdate(), -1))
-		self.records = {
-			self.me: {
-				"Salary Slip": make_salary_slip_record(self.me, month),
-				"Leave Application": make_leave_application(self.me, leave_type, 11, approver=APPROVER),
-				"Employee Advance": make_employee_advance(self.me),
+		cls.records = {
+			cls.me: {
+				"Salary Slip": make_salary_slip_record(cls.me, month),
+				"Leave Application": make_leave_application(cls.me, leave_type, 11, approver=APPROVER),
+				"Employee Advance": make_employee_advance(cls.me),
 			},
-			self.colleague: {
-				"Salary Slip": make_salary_slip_record(self.colleague, month),
-				"Leave Application": make_leave_application(self.colleague, leave_type, 12),
-				"Employee Advance": make_employee_advance(self.colleague),
+			cls.colleague: {
+				"Salary Slip": make_salary_slip_record(cls.colleague, month),
+				"Leave Application": make_leave_application(cls.colleague, leave_type, 12),
+				"Employee Advance": make_employee_advance(cls.colleague),
 			},
 		}
+
+	def setUp(self):
+		frappe.set_user("Administrator")
 
 	def tearDown(self):
 		frappe.set_user("Administrator")

@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import frappe
 import requests
@@ -157,7 +157,7 @@ class TestIncoming(TestBonvoice):
 
 	def test_a_form_encoded_hangup_is_read_too(self):
 		event = {k: v for k, v in bonvoice_hangup(callID="BV-FORM").items() if isinstance(v, str)}
-		with patch("tbo_smart.api.telephony.frappe.request") as request:
+		with patch("tbo_smart.api.telephony.frappe.request", new=MagicMock()) as request:
 			request.get_json.return_value = None
 			request.form.to_dict.return_value = event
 			self.assertEqual(api.webhook_body(), event)
