@@ -3281,7 +3281,8 @@ def post_callerdesk_webhook(report: dict, token: str | None = TEST_CALLERDESK_TO
 def bonvoice_hangup(**fields) -> dict:
 	"""A Bonvoice Call Hangup (JSON) shaped like the documented one: the caller's leg (A) of an
 	answered incoming call from 9876543210, answered by the agent 9000000001, 82 seconds long
-	(times in India time). `fields` override any of it."""
+	(times in India time). AccountID carries the API token, as Bonvoice sends it. `fields`
+	override any of it."""
 	return {
 		"SourceNumber": "9876543210",
 		"DestinationNumber": "9000000001",
@@ -3290,7 +3291,7 @@ def bonvoice_hangup(**fields) -> dict:
 		"EndTime": "2026-12-02 10:59:26",
 		"DataSource": "Bonvoice",
 		"callType": "2",
-		"AccountID": "",
+		"AccountID": TEST_BONVOICE_TOKEN,
 		"callID": "BV-IN-1",
 		"Direction": "Inbound",
 		"Leg": "A",
