@@ -1,7 +1,8 @@
-# Telephony through Bonvoice (living spec, v1.1)
+# Telephony through Bonvoice (living spec, v1.2)
 
 **Status:** built 2026-12-02; the first real incoming call landed on its lead with its recording on
-2026-12-04; click-to-call not yet tried with a real call. Behind TBO Smart Settings →
+2026-12-04, and the first click-to-calls the same day (one the lead didn't answer, one the
+telecaller didn't pick up). Behind TBO Smart Settings →
 **Telephony → Telephony provider = Bonvoice**, off by default (MyOperator stays the default
 provider). Telecallers' calls through Bonvoice (pbx.bonvoice.com) land on the lead by themselves,
 with their recordings, exactly as MyOperator and CallerDesk calls do (`telephony-myoperator.md`
@@ -36,12 +37,15 @@ read in full on 2026-12-02) and Bonvoice support's answers of 2026-12-02. Bonvoi
 | Recordings | Kept in Bonvoice's cloud for about 3–6 months (support), so they are downloaded here. |
 | AccountID | Carries **our API token** in every call log (seen on the first real call, 2026-12-04): `bonvoice.without_secrets` drops it before anything is stored, and the patch `scrub_bonvoice_account_id` drops it from calls stored before. |
 | First real incoming call (2026-12-04) | No `Leg`; `DestinationNumber` the agent with a trunk 0 (`09…`); `CallDuration` the talk time (20 s of a 49 s StartTime–EndTime); `ResourceURL` an `https://` link with no extension that downloads **without the token** and serves **WAV**; times `yyyy-mm-dd hh:mm:ss`. Extra fields: `Network`, `TransferAgent`, `HangupBy`, `callerCountryCode`. |
+| First real click-to-calls (2026-12-04) | Both legs carry the **lead in `SourceNumber` and the telecaller in `DestinationNumber`** (the documentation has it the other way round), `DisplayNumber` our caller ID, `CallDuration` empty. Leg B: `Status` the lead's answer (`CANCEL` when unanswered), `AgentStatus` the telecaller's (`ANSWERED`). Leg A of a call the telecaller didn't pick up: `Status` `"None"`, `AgentStatus` `NOANSWER`. `callID` differs per leg, `eventID` is ours on both. No Call Notification arrived for them. |
 | Lookups | `GET get-autocall-log/<eventID>/` (a click-to-call's legs), `GET get-call-record/<callID>/`, `GET external-route-list/` (docs). There is **no list of calls by date** and **no hang-up API**. |
 
-### 1.2 Assumed until the first real click-to-call
+### 1.2 Still assumed
 
-- A click-to-call reports two legs under the eventID we sent: leg A the telecaller's phone, leg B
-  the lead's. Leg B's `DestinationNumber` is the lead and its `Status` the lead's answer.
+- A click-to-call both people answered reports leg B `ANSWERED` with a `ResourceURL` (not yet
+  seen: the first two weren't connected).
+- Call Notifications (the live state) arrive once Bonvoice support turns them on; until then the
+  call box shows *Calling your phone…* until the Call Hangup.
 - With ring-all, each agent rung on an incoming call may also send a leg B (the first real
   incoming call sent one report, without a Leg).
 
@@ -81,13 +85,18 @@ fields form-encoded.
 its eventID (`call_id` and `reference_id`), whichever leg reports. Any other call is one under
 Bonvoice's `callID`.
 
+**Whose number is whose** (`bonvoice.outgoing_numbers`): on a click-to-call, whichever of
+`SourceNumber` and `DestinationNumber` is a mapped telecaller's number is theirs and the other is
+the lead's; when neither is, `SourceNumber` is the lead (as Bonvoice sends it). A status written
+`"None"` counts as empty.
+
 **Which leg settles the call** (`bonvoice.parse_report`):
 
 | Call | Leg | Result |
 | --- | --- | --- |
 | Click-to-call | B (the lead) | The call: answered when `ANSWERED`, else missed with Bonvoice's status (`BUSY` counts as a Busy attempt). |
-| Click-to-call | A, not `ANSWERED` | The call, missed, `provider_status` `agent-<status>`: the telecaller never picked up, so it is **not** an attempt on the lead (`AGENT_SIDE_STATUSES`). The lead's number comes from the click-to-call. |
-| Click-to-call | A, `ANSWERED` | Ignored: the lead's leg reports the call. |
+| Click-to-call | A, the telecaller's answer (`AgentStatus`, else `Status`) not `ANSWERED` | The call, missed, `provider_status` `agent-<status>` (`agent-noanswer` when empty): the telecaller never picked up, so it is **not** an attempt on the lead (`AGENT_SIDE_STATUSES`). |
+| Click-to-call | A, the telecaller answered | Ignored: the lead's leg reports the call. |
 | Incoming | A (the caller) | The call. |
 | Incoming | B, `ANSWERED` | The call (that agent took it); the caller's leg is then a duplicate. |
 | Incoming | B, not answered | Ignored: with ring-all another agent may still take it, and leg A says if nobody did. |
@@ -159,3 +168,8 @@ call's shape: the token never stored (nor kept by old calls, the patch) and its 
 - v1.1 (2026-12-04): from the first real incoming call: `AccountID` (our token) is no longer
   stored, and old calls lose it (patch); recordings are saved as the format they are (Bonvoice's
   are WAV).
+- v1.2 (2026-12-04): from the first real click-to-calls: the lead's number is whichever isn't a
+  telecaller's (Bonvoice sends it in `SourceNumber`), the telecaller's answer on leg A is
+  `AgentStatus`; the patch `reread_bonvoice_click_to_calls` reads the click-to-calls stored before
+  again (number, result, Event subject). A lead's last call result already set by such a call
+  stays as it was.

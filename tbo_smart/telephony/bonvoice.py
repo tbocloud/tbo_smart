@@ -37,7 +37,7 @@ from tbo_smart.telephony import (
 	secret,
 	setting,
 )
-from tbo_smart.telephony.callerdesk import dial_number, local_time
+from tbo_smart.telephony.callerdesk import dial_number, local_time, tail
 
 BASE_URL = "https://backend.pbx.bonvoice.com"
 CLICK_TO_CALL_URL = f"{BASE_URL}/autoDialManagement/autoCallBridging/"
@@ -101,8 +101,26 @@ def call_key(event: dict) -> str:
 	return str(event.get("callID") or "").strip()[:140]
 
 
-def status_of(event: dict) -> str:
-	return str(event.get("Status") or "").strip().upper()
+def status_of(event: dict, field: str = "Status") -> str:
+	"""A status field in upper case; Bonvoice writes an empty one as "None"."""
+	value = str(event.get(field) or "").strip().upper()
+	return "" if value == "NONE" else value
+
+
+def agent_status(event: dict) -> str:
+	"""The telecaller's answer on a click-to-call's leg A: AgentStatus (the first real calls,
+	2026-12-04, sent Status "None" with AgentStatus NOANSWER), else Status."""
+	return status_of(event, "AgentStatus") or status_of(event)
+
+
+def outgoing_numbers(event: dict, agent_numbers: set[str]) -> tuple:
+	"""(customer, telecaller) of a click-to-call report. The first real calls (2026-12-04) sent
+	the lead in SourceNumber and the telecaller in DestinationNumber on both legs, the other way
+	round from Bonvoice's documentation; whichever is a mapped telecaller's number is theirs."""
+	source, destination = event.get("SourceNumber"), event.get("DestinationNumber")
+	if tail(source) in agent_numbers and tail(destination) not in agent_numbers:
+		return destination, source
+	return source, destination
 
 
 def e164(number) -> str | None:
@@ -110,19 +128,21 @@ def e164(number) -> str | None:
 	return f"+{digits}" if digits else None
 
 
-def parse_report(event: dict) -> dict | None:
+def parse_report(event: dict, agent_numbers: set[str] | None = None) -> dict | None:
 	"""The call in a Call Hangup, in this site's terms (as `callerdesk.parse_report`); None for a
 	leg that doesn't settle the call:
 	- a click-to-call: leg B (the lead) is the call; leg A (the telecaller) settles it only when
 	  they didn't pick up, since then the lead was never rung;
 	- an incoming call: leg A (the caller) is the call; an agent's leg B only when that agent
 	  answered, since another agent may still take a call one of them missed.
-	A report without a Leg settles the call."""
+	A report without a Leg settles the call. `agent_numbers`: the last 10 digits of every mapped
+	telecaller's number, to tell the lead's number from theirs."""
 	if not is_report(event):
 		return None
 	outgoing = is_outgoing(event)
-	side, result = leg(event), status_of(event)
+	side = leg(event)
 	agent_side = outgoing and side == LEG_A
+	result = agent_status(event) if agent_side else status_of(event)
 	if agent_side and result == ANSWER:
 		return None
 	if not outgoing and side == LEG_B and result != ANSWER:
@@ -135,7 +155,7 @@ def parse_report(event: dict) -> dict | None:
 	duration = max(duration, 0)
 	recording = str(event.get("ResourceURL") or "").strip()
 	if outgoing:
-		customer = None if agent_side else event.get("DestinationNumber")
+		customer = outgoing_numbers(event, agent_numbers or set())[0]
 		agent = None
 	else:
 		customer = event.get("SourceNumber")
@@ -146,7 +166,9 @@ def parse_report(event: dict) -> dict | None:
 		"event_type": FINAL_EVENT,
 		"direction": OUTGOING if outgoing else INCOMING,
 		"status": ANSWERED if answered else MISSED,
-		"provider_status": (f"{AGENT_PREFIX}{result.lower()}" if agent_side else result)[:140],
+		"provider_status": (f"{AGENT_PREFIX}{(result or 'noanswer').lower()}" if agent_side else result)[
+			:140
+		],
 		"customer_number": e164(customer),
 		"started_at": started,
 		"ended_at": ended,
