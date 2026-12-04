@@ -8,13 +8,6 @@ Creates, once (safe to run again: anything already there is left as it is):
 3. Custom Field  TBO Lead Department.lead_stages  (Table of Department Lead Stage)
 
 Custom DocTypes and Custom Fields don't need developer mode, so this runs on the live site.
-
-Put this file at:
-    apps/tbo_smart/tbo_smart/patches/create_department_lead_stages.py
-and add this line at the end of apps/tbo_smart/tbo_smart/patches.txt
-(under [post_model_sync] if the file has that section):
-    tbo_smart.patches.create_department_lead_stages
-Then deploy / run:  bench --site <site> migrate
 """
 
 import frappe
