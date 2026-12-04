@@ -71,7 +71,7 @@
    "fieldname": "lead_type",
    "fieldtype": "Select",
    "label": "Lead type",
-   "options": "\nERP / Software\nContent / Digital Marketing"
+   "options": "\nERP / Software\nContent / Digital Marketing\nERP + Digital Marketing"
   },
   {
    "fieldname": "column_break_c",
@@ -113,7 +113,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-31 10:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tbo Smart",
  "name": "TBO Commission Plan",

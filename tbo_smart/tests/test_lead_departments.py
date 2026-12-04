@@ -137,7 +137,7 @@ class TestLeadDepartments(FrappeTestCase):
 		self.assertEqual((rows[GROWTHX]["is_head"], rows[GROWTHX]["is_member"]), (False, True))
 		self.assertEqual(
 			hub.get_options(acting_user=MEMBER)["lead_types"],
-			["ERP / Software", "Content / Digital Marketing"],
+			["ERP / Software", "Content / Digital Marketing", "ERP + Digital Marketing"],
 		)
 
 	def test_the_list_filters_by_department_and_returns_it(self):
