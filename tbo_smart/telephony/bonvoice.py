@@ -56,10 +56,18 @@ CALL_STARTED, CALL_ANSWERED = "0", "1"
 # "agent-<status>", one of AGENT_SIDE_STATUSES, so it is not an attempt on the lead
 AGENT_PREFIX = "agent-"
 EVENT_ID_LENGTH = 16
+# Bonvoice sends our API token as AccountID in every call log (seen on the first real call,
+# 2026-12-04): it is dropped before anything is stored
+SECRET_FIELDS = ("AccountID",)
 
 
 class BonvoiceError(frappe.ValidationError):
 	"""Bonvoice refused or couldn't be reached; the message is for people."""
+
+
+def without_secrets(event: dict) -> dict:
+	"""The event without the fields that carry our API token, so it is never stored or logged."""
+	return {field: value for field, value in event.items() if field not in SECRET_FIELDS}
 
 
 def is_event(event) -> bool:
@@ -289,7 +297,7 @@ def fetch_call_legs(event_id: str) -> list[dict]:
 	rows = answer.get("data")
 	rows = rows if isinstance(rows, list) else [rows] if isinstance(rows, dict) else []
 	return [
-		{**row, "DataSource": "Bonvoice", "eventID": row.get("eventID") or event_id}
+		{**without_secrets(row), "DataSource": "Bonvoice", "eventID": row.get("eventID") or event_id}
 		for row in rows
 		if isinstance(row, dict) and str(row.get("EndTime") or "").strip()
 	]

@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock, patch
 
 import frappe
@@ -6,6 +7,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_to_date, now_datetime
 
 from tbo_smart.api import telephony as api
+from tbo_smart.patches.v1 import scrub_bonvoice_account_id
 from tbo_smart.telephony import bonvoice, calls
 from tbo_smart.test_utils import (
 	TEST_BONVOICE_TOKEN,
@@ -32,6 +34,7 @@ NUMBER = "+919876543210"
 UNKNOWN_NUMBER = "+919800011122"
 NUMBERS = (NUMBER, UNKNOWN_NUMBER)
 AUDIO = b"ID3\x03\x00\x00\x00\xff\xfb\x90"
+WAV = b"RIFF\x24\x00\x00\x00WAVEfmt \xff\xfb\x90"
 RECORDING_URL = "https://recordings.bonvoice.test/2026/12/02/BV-IN-1.mp3"
 # the Auto Call API's documented success answer
 CLICK_SUCCESS = {"responseCode": 200, "responseDescription": "Success", "responseType": "Success"}
@@ -139,6 +142,51 @@ class TestIncoming(TestBonvoice):
 		recording = calls.recording_file(self.call_of("BV-IN-1").name)
 		self.assertTrue(recording.is_private)
 		self.assertEqual(recording.get_content(), AUDIO)
+
+	def test_the_api_token_bonvoice_sends_is_never_stored(self):
+		post_bonvoice_webhook(bonvoice_hangup())
+		payload = self.call_of("BV-IN-1").payload
+		self.assertNotIn(TEST_BONVOICE_TOKEN, payload)
+		self.assertNotIn("AccountID", json.loads(payload))
+
+	def test_calls_stored_with_the_token_lose_it(self):
+		post_bonvoice_webhook(bonvoice_hangup())
+		name = self.call_of("BV-IN-1").name
+		frappe.db.set_value("TBO Call", name, "payload", json.dumps(bonvoice_hangup()))
+		scrub_bonvoice_account_id.execute()
+		payload = json.loads(frappe.db.get_value("TBO Call", name, "payload"))
+		self.assertNotIn("AccountID", payload)
+		self.assertEqual(payload["callID"], "BV-IN-1")
+
+	def test_the_first_real_incoming_call_is_read(self):
+		# shaped as the first real Call Hangup (2026-12-04): no Leg, the agent's number with a
+		# trunk 0, the talk time in CallDuration, and a WAV recording behind a link without an
+		# extension
+		link = "https://backend.pbx.bonvoice.test/externalapi/v1/1/downloadvoice/2026-12-04_1.2-48-98/"
+		event = bonvoice_hangup(
+			Leg="",
+			callID="1.2-48-98",
+			DestinationNumber="09000000001",
+			CallDuration="20",
+			DTMF="1",
+			ResourceURL=link,
+			Network="gsm",
+			TransferAgent="None",
+			HangupBy="customer",
+			callerCountryCode="91",
+		)
+		with patch(
+			"tbo_smart.telephony.calls.requests.get", return_value=myoperator_response(200, {}, content=WAV)
+		):
+			self.assertEqual(post_bonvoice_webhook(event), {"ok": True})
+		call = self.call_of("1.2-48-98")
+		self.assertEqual(
+			(call.lead, call.agent, call.status, call.duration, call.talk_seconds),
+			(self.lead, BDE, "Answered", 20, 20),
+		)
+		recording = calls.recording_file(call.name)
+		self.assertTrue(recording.file_name.endswith(".wav"))
+		self.assertEqual(recording.get_content(), WAV)
 
 	def test_the_ringing_call_shows_to_the_agent_it_rings(self):
 		self.assertEqual(post_bonvoice_webhook(bonvoice_notification()), {"ok": True})
