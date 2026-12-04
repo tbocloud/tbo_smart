@@ -44,6 +44,10 @@ class TestMobileIsolation(FrappeTestCase):
 	def setUp(self):
 		self.leave_type = make_leave_type()
 		make_staff(HR, ["HR Manager"])
+		# ERPNext gives a linked Employee's user an Employee User Permission, which would narrow
+		# HR's lists to their own leave; here only the company decides what HR reaches
+		frappe.db.delete("User Permission", {"user": HR, "allow": "Employee"})
+		frappe.clear_cache(user=HR)
 		self.staff = make_staff(STAFF)
 		self.elsewhere = make_staff(ELSEWHERE)
 		frappe.db.set_value("Employee", self.elsewhere, "company", other_company())
