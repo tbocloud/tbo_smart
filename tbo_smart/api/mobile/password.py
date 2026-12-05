@@ -108,7 +108,9 @@ def check_password(email: str, password: str) -> str:
 	manager.authenticate(user=(email or "").strip(), pwd=password or "")
 	user = manager.user
 	if user in BLOCKED_USERS:
-		frappe.throw(_("This account can't sign in to TBO Smart."), frappe.PermissionError, title=_("Not allowed"))
+		frappe.throw(
+			_("This account can't sign in to TBO Smart."), frappe.PermissionError, title=_("Not allowed")
+		)
 	if should_run_2fa(user):
 		frappe.throw(
 			_("Your account uses two-factor sign-in. Sign in with Microsoft instead."),

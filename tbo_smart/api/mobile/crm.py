@@ -926,9 +926,7 @@ def visible_organizations() -> set[str] | None:
 		return None
 	user = frappe.session.user
 	names = set(frappe.get_all("Prospect", filters={"owner": user}, pluck="name"))
-	for deal in frappe.get_list(
-		"Opportunity", fields=["customer_name", "party_name"], limit_page_length=0
-	):
+	for deal in frappe.get_list("Opportunity", fields=["customer_name", "party_name"], limit_page_length=0):
 		names.update(n for n in (deal.customer_name, deal.party_name) if n)
 	for lead in frappe.get_list("Lead", fields=["company_name"], limit_page_length=0):
 		if lead.company_name:

@@ -19,3 +19,4 @@ tbo_smart.patches.v1.proposal_erp_mobile_layout
 tbo_smart.patches.v1.proposal_company_figures
 tbo_smart.patches.v1.scrub_bonvoice_account_id
 tbo_smart.patches.v1.reread_bonvoice_click_to_calls
+tbo_smart.patches.v1.create_department_lead_stages

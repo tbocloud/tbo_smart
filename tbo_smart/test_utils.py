@@ -291,6 +291,19 @@ def ensure_employee_advance_account() -> str:
 	return account
 
 
+def ensure_expense_claim_payable_account() -> str:
+	"""The default company's Default Expense Claim Payable Account, which an Expense Claim books to
+	when approved. When it is missing, the company's first Payable ledger becomes it."""
+	company = erpnext.get_default_company()
+	account = frappe.db.get_value("Company", company, "default_expense_claim_payable_account")
+	if not account:
+		account = frappe.db.get_value(
+			"Account", {"company": company, "account_type": "Payable", "is_group": 0}, "name"
+		)
+		frappe.db.set_value("Company", company, "default_expense_claim_payable_account", account)
+	return account
+
+
 def make_employee_advance(
 	employee: str, amount: float = 1000, purpose: str = "Client visit", submit: bool = False
 ) -> str:

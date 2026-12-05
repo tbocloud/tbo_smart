@@ -35,37 +35,51 @@ def remove_user_permissions(*users):
 
 
 class TestHrAccess(FrappeTestCase):
-	def setUp(self):
+	# the records are made once for the class: FrappeTestCase rolls back only after the last
+	# test, so making them in setUp made the same leave again for every test (OverlapError)
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
 		frappe.set_user("Administrator")
-		self.manager = make_staff(MANAGER)
+		cls.manager = make_staff(MANAGER)
 		make_user(APPROVER, ["Employee", "Leave Approver"])
-		self.me = make_staff(ME, reports_to=self.manager)
-		self.colleague = make_staff(COLLEAGUE, reports_to=self.manager)
+		cls.me = make_staff(ME, reports_to=cls.manager)
+		cls.colleague = make_staff(COLLEAGUE, reports_to=cls.manager)
 		make_staff(HR, ["HR Manager"])
 		make_user(NOBODY, ["Employee"])
-		remove_user_permissions(ME, COLLEAGUE, MANAGER, APPROVER, NOBODY)
+		# HR too: ERPNext gives every linked Employee's user an Employee User Permission, which
+		# would narrow HR's lists to their own records and hide what this test says HR reads
+		remove_user_permissions(ME, COLLEAGUE, MANAGER, APPROVER, HR, NOBODY)
 		leave_type = make_leave_type()
 		month = get_first_day(add_months(nowdate(), -1))
-		self.records = {
-			self.me: {
-				"Salary Slip": make_salary_slip_record(self.me, month),
-				"Leave Application": make_leave_application(self.me, leave_type, 11, approver=APPROVER),
-				"Employee Advance": make_employee_advance(self.me),
+		cls.records = {
+			cls.me: {
+				"Salary Slip": make_salary_slip_record(cls.me, month),
+				"Leave Application": make_leave_application(cls.me, leave_type, 11, approver=APPROVER),
+				"Employee Advance": make_employee_advance(cls.me),
 			},
-			self.colleague: {
-				"Salary Slip": make_salary_slip_record(self.colleague, month),
-				"Leave Application": make_leave_application(self.colleague, leave_type, 12),
-				"Employee Advance": make_employee_advance(self.colleague),
+			cls.colleague: {
+				"Salary Slip": make_salary_slip_record(cls.colleague, month),
+				"Leave Application": make_leave_application(cls.colleague, leave_type, 12),
+				"Employee Advance": make_employee_advance(cls.colleague),
 			},
 		}
+
+	def setUp(self):
+		frappe.set_user("Administrator")
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
 
 	def visible(self, user, doctype):
+		"""What the user's list shows: nothing at all when they may not read the doctype."""
 		frappe.set_user(user)
 		try:
 			return set(frappe.get_list(doctype, pluck="name", limit_page_length=0))
+		except frappe.PermissionError:
+			# ERPNext takes the Employee role away from a user with no Employee
+			# (validate_employee_role), so NOBODY may be refused the doctype outright
+			return set()
 		finally:
 			frappe.set_user("Administrator")
 
@@ -102,7 +116,9 @@ class TestHrAccess(FrappeTestCase):
 			seen = self.visible(MANAGER, doctype)
 			self.assertIn(self.records[self.me][doctype], seen, doctype)
 			self.assertIn(self.records[self.colleague][doctype], seen, doctype)
-		self.assertFalse(self.visible(MANAGER, "Salary Slip") & {r["Salary Slip"] for r in self.records.values()})
+		self.assertFalse(
+			self.visible(MANAGER, "Salary Slip") & {r["Salary Slip"] for r in self.records.values()}
+		)
 		self.assertFalse(self.can_read(MANAGER, "Salary Slip", self.records[self.me]["Salary Slip"]))
 
 	def test_a_named_approver_reads_what_they_approve_only(self):

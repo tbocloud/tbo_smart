@@ -513,6 +513,8 @@ def create_expense_claim(
 			"expense_type": expense_type,
 			"amount": flt(amount),
 			"description": description,
+			# HRMS needs it on every row to book the claim; only its desk form copies it there
+			"cost_center": accounts.get("cost_center"),
 		},
 	)
 	claim.insert()

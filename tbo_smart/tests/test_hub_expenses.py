@@ -3,7 +3,12 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import getdate
 
 from tbo_smart.api import hub_expenses as hub
-from tbo_smart.test_utils import make_expense_claim_type, make_staff, make_user
+from tbo_smart.test_utils import (
+	ensure_expense_claim_payable_account,
+	make_expense_claim_type,
+	make_staff,
+	make_user,
+)
 
 HUB = "exp.integration@tbosmart.test"
 SELLER = "exp.seller@tbosmart.test"
@@ -22,6 +27,8 @@ class TestHubExpenses(FrappeTestCase):
 		cls.seller = make_staff(SELLER, ["Sales User"], expense_approver=APPROVER)
 		make_staff(NO_SALES)
 		cls.expense_type = make_expense_claim_type()
+		# approving books the claim, so the company needs a payable account to book it to
+		ensure_expense_claim_payable_account()
 		frappe.db.commit()  # nosemgrep
 
 	def setUp(self):

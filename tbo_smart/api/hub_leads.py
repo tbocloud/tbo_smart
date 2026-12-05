@@ -593,6 +593,7 @@ def serialize_rows(rows: list) -> list[dict]:
 			"tbo_department": row.tbo_department,
 			"tbo_lead_type": row.tbo_lead_type,
 			"product": row.product,
+			"source": row.source,
 			"industry": row.industry,
 			"state": row.state,
 			"district": row.district,
