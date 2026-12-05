@@ -558,15 +558,22 @@ STRATEGY_TEMPLATE = "Digital Marketing – 6-month strategy"
 class Chain:
 	"""The documents a lead goes through, by its type (docs/lead-pipeline.md §13): which types it
 	may have (None: every switched-on one), the one after which the hub makes the project, whether
-	that project then has a UAT sign-off, and the template a new proposal starts from."""
+	that project then has a UAT sign-off, and the template a new proposal starts from. A lead
+	department's Lead Stages table, when it has rows, sets the types instead and names each step
+	(`labels`: (type, name) pairs)."""
 
 	types: tuple | None = None
 	project_after: str = PLAN
 	uat: bool = True
 	template: str | None = None
+	labels: tuple = ()
 
 	def includes(self, name: str) -> bool:
 		return self.types is None or name in self.types
+
+	def label(self, name: str) -> str:
+		"""The step's name on this lead: its department's Lead Stage, else the type's own."""
+		return dict(self.labels).get(name) or label(name)
 
 
 DEFAULT_CHAIN = Chain()
@@ -577,11 +584,59 @@ CHAINS = {
 }
 
 
+# a lead department's Lead Stages (patches/v1/create_department_lead_stages.py): each row a Lead
+# Stage (the step's name) shown as one document type
+LEAD_DEPARTMENT = "TBO Lead Department"
+DEPARTMENT_STAGE = "Department Lead Stage"
+DEPARTMENT_STAGES_FIELD = "lead_stages"
+
+
 def chain_for(lead: str | None) -> Chain:
-	"""The chain of the lead's type (the default one without a lead or a type)."""
-	if not lead or not frappe.get_meta("Lead").has_field("tbo_lead_type"):
+	"""The chain of the lead: its department's Lead Stages when the department has any, else the
+	chain of the lead's type (the default one without a lead or a type)."""
+	if not lead:
 		return DEFAULT_CHAIN
-	return CHAINS.get(frappe.db.get_value("Lead", lead, "tbo_lead_type"), DEFAULT_CHAIN)
+	meta = frappe.get_meta("Lead")
+	fields = [name for name in ("tbo_lead_type", "tbo_department") if meta.has_field(name)]
+	values = frappe.db.get_value("Lead", lead, fields, as_dict=True) if fields else None
+	values = values or frappe._dict()
+	base = CHAINS.get(values.get("tbo_lead_type"), DEFAULT_CHAIN)
+	stages = department_stages(values.get("tbo_department"))
+	return department_chain(base, stages) if stages else base
+
+
+def department_stages(department: str | None) -> list[tuple]:
+	"""The department's Lead Stages as (document type, step name), in the table's order; a
+	document type counts once (a lead has one of each), the first row wins. Empty without a
+	department, without rows, or on a site without the table."""
+	if not department or not frappe.db.exists("DocType", DEPARTMENT_STAGE):
+		return []
+	rows = frappe.get_all(
+		DEPARTMENT_STAGE,
+		filters={"parent": department, "parenttype": LEAD_DEPARTMENT, "parentfield": DEPARTMENT_STAGES_FIELD},
+		fields=["lead_stage", "show_as"],
+		order_by="idx asc",
+	)
+	stages = {}
+	for row in rows:
+		if row.show_as in TYPES and row.show_as not in stages:
+			stages[row.show_as] = (row.lead_stage or "").strip() or label(row.show_as)
+	return list(stages.items())
+
+
+def department_chain(base: Chain, stages: list[tuple]) -> Chain:
+	"""The lead type's chain narrowed to the department's steps: those types only, always in the
+	chain's order (each is made from the accepted one before it, whatever the rows' order), the
+	project made after the last of them. The lead type keeps its UAT rule and proposal template."""
+	chosen = dict(stages)
+	types = tuple(name for name in TYPES if name in chosen)
+	return Chain(
+		types=types,
+		project_after=types[-1],
+		uat=base.uat,
+		template=base.template,
+		labels=tuple((name, chosen[name]) for name in types),
+	)
 
 
 def proposal_is_quotation() -> bool:

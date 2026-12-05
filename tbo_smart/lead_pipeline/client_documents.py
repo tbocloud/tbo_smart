@@ -93,7 +93,9 @@ def create_document(
 		frappe.throw(_("Lead {0} not found.").format(lead), frappe.DoesNotExistError)
 	frappe.has_permission("Lead", "write", lead, throw=True)
 	if not kinds.chain_for(lead).includes(spec.name):
-		frappe.throw(_("This lead's type doesn't have a {0}.").format(kinds.label(spec.name).lower()))
+		frappe.throw(
+			_("This lead's department or type doesn't have a {0}.").format(kinds.label(spec.name).lower())
+		)
 	steps.require_open(lead)
 	# the lead's row lock: two requests at once wait here in turn, and the second sees the first's
 	# document (or a revision made meanwhile)
@@ -415,7 +417,10 @@ def chain(lead: str) -> dict:
 		if not rules.includes(spec.name):
 			continue
 		row = latest(lead, spec.name)
-		found.append(document_step(spec, row, recorded.get(spec.name)))
+		step = document_step(spec, row, recorded.get(spec.name))
+		# the lead department's name for the step (Lead Stages), else the type's own
+		step["label"] = rules.label(spec.name)
+		found.append(step)
 		if spec.name == rules.project_after:
 			found += delivery_steps(row, rules.uat, recorded)
 	mark_not_used(found)
@@ -576,9 +581,9 @@ def step_action(step: dict, before: list[dict]) -> dict | None:
 		label = (
 			_("Review and send")
 			if status == p.DRAFT
-			else _("Open the {0}").format(phrase(kind))
+			else _("Open the {0}").format(step_phrase(step))
 			if status in p.WITH_CLIENT
-			else _("Revise the {0}").format(phrase(kind))
+			else _("Revise the {0}").format(step_phrase(step))
 		)
 		return {"action": "open", "document_type": kind, "name": step["name"], "label": label}
 	if kind == kinds.PROPOSAL:
@@ -587,7 +592,7 @@ def step_action(step: dict, before: list[dict]) -> dict | None:
 		"action": "create",
 		"document_type": kind,
 		"source": source_for(before),
-		"label": _("Create {0}").format(phrase(kind)),
+		"label": _("Create {0}").format(step_phrase(step)),
 	}
 
 
@@ -670,6 +675,13 @@ def waiting_note(found: list[dict], action: dict | None) -> str | None:
 			"The UAT sign-off tests the SRS, and this project was made straight from the lead. Skip the UAT, or send a sign-off from the project."
 		)
 	return _("The UAT sign-off needs a project. Skip it, or bring the project back.")
+
+
+def step_phrase(step: dict) -> str:
+	"""The step's name inside a sentence: its department's own name as written, else `phrase`."""
+	if step["label"] != kinds.label(step["document_type"]):
+		return step["label"]
+	return phrase(step["document_type"])
 
 
 def phrase(name: str) -> str:

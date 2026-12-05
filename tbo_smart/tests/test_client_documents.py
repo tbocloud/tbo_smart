@@ -899,6 +899,77 @@ class TestUAT(ClientDocumentTestCase):
 		self.assertRaises(frappe.ValidationError, hub.get_uat_cases, srs_name, acting_user=BDE)
 
 
+class TestDepartmentChain(ClientDocumentTestCase):
+	"""A lead department's Lead Stages set its leads' documents: which steps, each under the
+	department's name, always in the chain's order, the project after the last one; without
+	rows the lead's type decides as before."""
+
+	STAGES = "tbo_smart.lead_pipeline.document_types.department_stages"
+
+	def content_lead(self) -> str:
+		return make_content_lead(
+			BDE,
+			"Nila Das",
+			company_name=f"Kochi Cafe {frappe.generate_hash(length=6)}",
+			email_id=f"nila.{frappe.generate_hash(length=6)}@kochicafe.example",
+			tbo_segment="Medium",
+		)
+
+	def steps(self, chain: dict) -> list[tuple]:
+		return [(step["document_type"], step["label"]) for step in chain["steps"]]
+
+	def test_the_department_sets_the_steps_and_their_names_in_the_chains_order(self):
+		lead = self.content_lead()
+		# rows out of order: the steps come in the chain's order, under the rows' names
+		rows = [(kinds.PLAN, "Go-live Plan"), (kinds.PROPOSAL, "Hotel Proposal"), (kinds.BRD, "Requirements")]
+		with patch(self.STAGES, return_value=rows):
+			chain = hub.get_document_chain(lead, acting_user=BDE)
+		self.assertEqual(
+			self.steps(chain),
+			[
+				(kinds.PROPOSAL, "Hotel Proposal"),
+				(kinds.BRD, "Requirements"),
+				(kinds.PLAN, "Go-live Plan"),
+				("Project", "Project"),
+			],
+		)
+
+	def test_the_next_document_is_made_from_the_accepted_one_before_it(self):
+		proposal = make_accepted_proposal(self.lead, BDE, TEMPLATE, SERVICE)
+		rows = [(kinds.PROPOSAL, "Proposal"), (kinds.BRD, "Requirements")]
+		with patch(self.STAGES, return_value=rows):
+			chain = hub.get_document_chain(self.lead, acting_user=BDE)
+			self.assertEqual(
+				(chain["next"]["action"], chain["next"]["document_type"], chain["next"]["source"]),
+				("create", kinds.BRD, proposal),
+			)
+			self.assertEqual(chain["next"]["label"], "Create Requirements")
+			# a type the department leaves out can't be made
+			self.assertRaises(frappe.ValidationError, make_hub_document, proposal, kinds.WORK_ORDER, BDE)
+			brd_name = make_hub_document(proposal, kinds.BRD, BDE)["proposal"]["name"]
+			chain = hub.get_document_chain(self.lead, acting_user=BDE)
+		self.assertEqual(chain["steps"][1]["name"], brd_name)
+
+	def test_without_rows_the_lead_type_decides(self):
+		lead = self.content_lead()
+		with patch(self.STAGES, return_value=[]):
+			chain = hub.get_document_chain(lead, acting_user=BDE)
+		self.assertEqual([step["document_type"] for step in chain["steps"]], [kinds.PROPOSAL, "Project"])
+
+	def test_a_department_chain_keeps_the_lead_types_uat_and_template(self):
+		stages = [(kinds.SRS, "Spec"), (kinds.PROPOSAL, "Proposal")]
+		content = kinds.department_chain(kinds.CHAINS[kinds.CONTENT_LEAD], stages)
+		self.assertEqual(content.types, (kinds.PROPOSAL, kinds.SRS))
+		self.assertEqual(content.project_after, kinds.SRS)
+		self.assertFalse(content.uat)
+		self.assertEqual(content.template, kinds.STRATEGY_TEMPLATE)
+		self.assertEqual(content.label(kinds.SRS), "Spec")
+		erp = kinds.department_chain(kinds.DEFAULT_CHAIN, stages)
+		self.assertTrue(erp.uat)
+		self.assertIsNone(erp.template)
+		self.assertEqual(erp.label(kinds.WORK_ORDER), "Project Agreement")
+
+
 class TestContentLeadChain(ClientDocumentTestCase):
 	def new_lead(self) -> str:
 		return make_content_lead(
