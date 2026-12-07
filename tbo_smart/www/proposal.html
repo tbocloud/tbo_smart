@@ -2,11 +2,11 @@
 {%- set p = proposal -%}
 {%- set lh = p.letter_head -%}
 {%- set w = p.words -%}
-{%- macro render_part(part) -%}
+{%- macro render_part(part, held=0) -%}
 {%- if part.kind == "heading" %}
 <h3>{% if part.number %}<span class="n">{{ part.number }}</span>{% endif %}{{ part.text | e }}</h3>
 {%- elif part.kind == "list" %}
-<ul>{% for item in part["items"] %}<li>{{ item | e }}</li>{% endfor %}</ul>
+<ul{% if held %} class="held"{% elif part.full %} class="run-on"{% endif %}>{% for item in part["items"][:held or None] %}<li>{{ item | e }}</li>{% endfor %}</ul>
 {%- elif part.kind == "table" %}
 <table{% if part.ids %} class="ids"{% endif %}>
 	<thead><tr>{% for cell in part.header %}<th scope="col"{% if part.numeric and not loop.first %} class="num"{% endif %}>{{ cell | e }}</th>{% endfor %}</tr></thead>
@@ -19,12 +19,23 @@
 {%- elif part.kind == "stats" %}
 <div class="stats stats-{{ [part["items"] | length, 4] | min }}" role="list">{% for item in part["items"] %}<div class="stat" role="listitem"><div class="in {{ item.tone }}"><span class="fig">{{ item.figure | e }}</span>{% if item.label %}<span class="label">{{ item.label | e }}</span>{% endif %}{% if item.detail %}<span class="detail">{{ item.detail | e }}</span>{% endif %}</div></div>{% endfor %}</div>
 {%- elif part.kind == "cards" %}
-<div class="tcards tcards-{{ [part["items"] | length, 3] | min }}" role="list">{% for item in part["items"] %}<div class="tcard" role="listitem"><div class="in {{ item.tone }}"><span class="title">{{ item.title | e }}</span>{% if item.text %}<span class="text">{{ item.text | e }}</span>{% endif %}</div></div>{% endfor %}</div>
+<div class="tcards tcards-{{ [part.full or part["items"] | length, 3] | min }}{% if held %} held{% elif part.full %} run-on{% endif %}" role="list">{% for item in part["items"][:held or None] %}<div class="tcard" role="listitem"><div class="in {{ item.tone }}"><span class="title">{{ item.title | e }}</span>{% if item.text %}<span class="text">{{ item.text | e }}</span>{% endif %}</div></div>{% endfor %}</div>
 {%- elif part.kind == "numbered" %}
-<ol class="numbered">{% for item in part["items"] %}<li><span class="no" aria-hidden="true">{{ item.number }}</span><span class="body">{% if item.text %}<b>{{ item.title | e }}:</b> {{ item.text | e }}{% else %}{{ item.title | e }}{% endif %}</span></li>{% endfor %}</ol>
+<ol class="numbered{% if held %} held{% elif part.full %} run-on{% endif %}">{% for item in part["items"][:held or None] %}<li><span class="no" aria-hidden="true">{{ item.number }}</span><span class="body">{% if item.text %}<b>{{ item.title | e }}:</b> {{ item.text | e }}{% else %}{{ item.title | e }}{% endif %}</span></li>{% endfor %}</ol>
 {%- elif part.kind == "callout" %}
 <div class="callout"><p class="title">{{ part.title | e }}{% if part.tag %} <span class="tag">{{ part.tag | e }}</span>{% endif %}</p>{% for line in part.lines %}<p>{{ line | e }}</p>{% endfor %}</div>
 {%- endif %}
+{%- endmacro -%}
+{#- a heading is kept with what follows it (.keep), but only with the first items of a list (two),
+    a numbered list (two) or cards (a row of three); the rest runs on after it. A whole long list
+    kept with its heading moved to the next page and left this one half empty (Dec 2026) #}
+{%- macro holds(part) -%}
+{%- set n = 3 if part.kind == "cards" else 2 if part.kind in ("list", "numbered") else 0 -%}
+{{ n if n and part["items"] | length > n + 1 else 0 }}
+{%- endmacro -%}
+{%- macro run_on(part) -%}
+{%- set n = holds(part) | int -%}
+{%- if n %}{{ render_part(dict(part, items=part["items"][n:], full=part["items"] | length)) }}{% endif %}
 {%- endmacro -%}
 {%- macro cards(modules) -%}
 <div class="cards">
@@ -203,7 +214,7 @@
 		{%- if block.part and not pdf %}
 		<div class="part pad"><p>{{ block.part | e }}</p></div>
 		{%- endif %}
-		<section class="block pad{% if block.type in ("Acceptance", "Payment Terms", "AMC", "Project Timeline") %} keep{% endif %}{% if block.part and pdf %} opens-part{% endif %}" id="block-{{ block.number or ('i' ~ loop.index) }}" aria-labelledby="h-{{ loop.index }}">
+		<section class="block pad{% if block.type in ("Acceptance", "Payment Terms", "Project Timeline") %} keep{% endif %}{% if block.part and pdf %} opens-part{% endif %}" id="block-{{ block.number or ('i' ~ loop.index) }}" aria-labelledby="h-{{ loop.index }}">
 			{%- set shown = block.parts | rejectattr("hidden") | list %}
 			{%- set lead = 2 if (shown and shown[0].kind == "heading") else 1 %}
 			<div class="keep">
@@ -217,18 +228,21 @@
 			{%- endif %}
 			{%- if block.timeline %}{{ timeline(block.timeline) }}
 			{%- elif block.modules %}{% if block.effort %}<p class="effort-total">{{ _("{0} modules · {1} days of effort").format(block.modules | length, block.effort | int if block.effort == block.effort | int else block.effort) }}</p>{% endif %}{{ cards(block.modules[:2]) }}
-			{%- elif block.amc %}{% for part in shown %}{{ render_part(part) }}{% endfor %}{% if block.free_months %}{{ support_line(block.free_months) }}{% endif %}{{ amc_plans(block.amc) }}
+			{%- elif block.amc %}{% for part in shown %}{{ render_part(part) }}{% endfor %}{% if block.free_months %}{{ support_line(block.free_months) }}{% endif %}
 			{%- elif block.phases %}{% for part in shown %}{{ render_part(part) }}{% endfor %}{{ phase_line(block.phases) }}
 			{%- elif block.milestones %}{% for part in shown %}{{ render_part(part) }}{% endfor %}{{ payment_steps(block.milestones, block.milestones_total) }}
-			{%- else %}{% for part in shown[:lead] %}{{ render_part(part) }}{% endfor %}{% endif %}
+			{%- else %}{% for part in shown[:lead] %}{{ render_part(part, holds(part) | int if loop.last else 0) }}{% endfor %}{% endif %}
 			</div>
+			{%- if block.amc %}{{ amc_plans(block.amc) }}{% endif %}
+			{%- if not (block.amc or block.milestones or block.phases or block.timeline or block.modules) and shown[:lead] %}{{ run_on(shown[:lead] | last) }}{% endif %}
 			{%- if block.modules and block.modules | length > 2 %}{{ cards(block.modules[2:]) }}{% endif %}
 			{%- set rest = [] if (block.amc or block.milestones or block.phases) else shown if (block.timeline or block.modules) else shown[lead:] %}
 			{%- for part in rest %}
 			{#- a heading opens a keep-together wrapper closed by what follows it; a heading right after
 			    another closes the earlier one first #}
 			{%- if part.kind == "heading" %}{% if loop.previtem and loop.previtem.kind == "heading" %}</div>{% endif %}<div class="keep">{{ render_part(part) }}{% if loop.last %}</div>{% endif %}
-			{%- else %}{{ render_part(part) }}{% if loop.previtem and loop.previtem.kind == "heading" %}</div>{% endif %}
+			{%- elif loop.previtem and loop.previtem.kind == "heading" %}{{ render_part(part, holds(part) | int) }}</div>{{ run_on(part) }}
+			{%- else %}{{ render_part(part) }}
 			{%- endif %}
 			{%- endfor %}
 

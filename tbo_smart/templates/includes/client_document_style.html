@@ -180,6 +180,11 @@
 	.numbered { list-style: none; margin: 8px 0 12px; padding: 0; }
 	.numbered li { position: relative; padding: 8px 0 8px 40px; border-bottom: 1px solid #ece9e1; font-size: 14px; }
 	.numbered li:last-child { border-bottom: 0; }
+	/* a list's or cards' first items, kept with the heading above them (.keep), and the rest after:
+	   one list to the eye */
+	ul.held, .numbered.held, .tcards.held { margin-bottom: 0; }
+	ul.run-on, .numbered.run-on, .tcards.run-on { margin-top: 0; }
+	.numbered.held li:last-child { border-bottom: 1px solid #ece9e1; }
 	.numbered .no { position: absolute; left: 0; top: 7px; width: 26px; height: 26px; line-height: 26px; border-radius: 50%; background: #3a748d; color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
 
 	/* a highlight ("> " lines) */
@@ -292,6 +297,7 @@
 	.pdf .sheet { background: transparent; border: 0; border-radius: 0; }
 	.pdf .pad { padding-left: 18mm; padding-right: 18mm; }
 	.pdf p, .pdf ul { margin-bottom: 2.5mm; }
+	.pdf ul.held { margin-bottom: 0; }  /* over .pdf ul */
 	.pdf li { margin-bottom: 1mm; }
 	.pdf .n { display: inline-block; width: 12mm; margin-right: 0; }
 	.pdf .cover { padding-top: 0; padding-bottom: 0; }
