@@ -214,6 +214,24 @@ class TestIncoming(TestBonvoice):
 		frappe.set_user(BDE)
 		self.assertIsNone(api.get_incoming_call()["call"])
 
+	def test_the_agent_being_dialled_sees_the_call(self):
+		# as Bonvoice sent it live on 2026-12-07: callType 0.5, AgentStatus DIALLING
+		dialling = bonvoice_notification(callType="0.5", AgentStatus="DIALLING", DepartmentName="SALES")
+		self.assertEqual(post_bonvoice_webhook(dialling), {"ok": True})
+		self.assertEqual(
+			(self.call_of("BV-IN-1").live_status, self.call_of("BV-IN-1").agent), ("Ringing", BDE)
+		)
+		frappe.set_user(BDE)
+		self.assertEqual(api.get_incoming_call()["call"]["lead"], self.lead)
+
+	def test_a_start_naming_no_agent_then_the_agent_dialled(self):
+		post_bonvoice_webhook(bonvoice_notification(DestinationNumber=""))
+		self.assertIsNone(self.call_of("BV-IN-1").agent)
+		dialling = bonvoice_notification(callType="0.5", AgentStatus="DIALLING")
+		self.assertEqual(post_bonvoice_webhook(dialling), {"ok": True})
+		self.assertEqual(self.call_of("BV-IN-1").agent, BDE)
+		self.assertEqual(post_bonvoice_webhook(dialling), {"ok": True, "duplicate": True})
+
 	def test_a_form_encoded_hangup_is_read_too(self):
 		event = {k: v for k, v in bonvoice_hangup(callID="BV-FORM").items() if isinstance(v, str)}
 		with patch("tbo_smart.api.telephony.frappe.request", new=MagicMock()) as request:

@@ -49,9 +49,10 @@ FINAL_EVENT = "call.summary"
 AUTOCALL_TYPE = "3"
 ANSWER = "ANSWERED"
 LEG_A, LEG_B = "A", "B"
-# Call Notification's callType: the call started (0) or someone answered (1); 2, the hang-up, is
-# left to the Call Hangup report that follows it
-CALL_STARTED, CALL_ANSWERED = "0", "1"
+# Call Notification's callType: the call started (0), an agent's phone is being dialled (0.5,
+# AgentStatus DIALLING, the agent in DestinationNumber: seen live 2026-12-07, not in the docs) or
+# someone answered (1); 2, the hang-up, is left to the Call Hangup report that follows it
+CALL_STARTED, CALL_DIALLING, CALL_ANSWERED = "0", "0.5", "1"
 # a leg A Status that isn't ANSWERED on a click-to-call is the telecaller's own phone: stored as
 # "agent-<status>", one of AGENT_SIDE_STATUSES, so it is not an attempt on the lead
 AGENT_PREFIX = "agent-"
@@ -188,7 +189,7 @@ def parse_live(event: dict) -> dict | None:
 	if not is_event(event) or is_report(event):
 		return None
 	kind = str(event.get("callType") if event.get("callType") is not None else "").strip()
-	if kind not in (CALL_STARTED, CALL_ANSWERED):
+	if kind not in (CALL_STARTED, CALL_DIALLING, CALL_ANSWERED):
 		return None
 	outgoing, side = is_outgoing(event), leg(event)
 	if outgoing and side == LEG_B:
