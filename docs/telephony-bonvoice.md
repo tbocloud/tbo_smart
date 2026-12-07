@@ -1,4 +1,4 @@
-# Telephony through Bonvoice (living spec, v1.3)
+# Telephony through Bonvoice (living spec, v1.4)
 
 **Status:** built 2026-12-02; the first real incoming call landed on its lead with its recording on
 2026-12-04, and the first click-to-calls the same day (one the lead didn't answer, one the
@@ -29,7 +29,7 @@ read in full on 2026-12-02) and Bonvoice support's answers of 2026-12-02. Bonvoi
 | --- | --- |
 | Auth | Header `Authorization: Token <token>` (docs). The token is static: it doesn't expire, and a new one comes from Bonvoice support (support). |
 | Click-to-call | `POST https://backend.pbx.bonvoice.com/autoDialManagement/autoCallBridging/`, JSON: `autocallType` (always `"3"`, support), `destination` (leg A, rung first), `legACallerID`, `legAChannelID`, `legADialAttempts`, `legBDestination`, `legBCallerID`, `legBChannelID`, `legBDialAttempts`, `eventID` (unique, alphanumeric, 8–16 characters), optional `callBackParams` (sent back with the call log). `ringStrategy` can be left out (support). Indian numbers only. Success: `{"responseCode": 200, "responseDescription": "Success", "responseType": "Success"}` (docs). |
-| Webhooks | Bonvoice POSTs to one address of ours: *Call Notification* (`callType` 0 the call started, 1 answered, 2 hung up) and *Call Hangup* (adds `EndTime`, `ResourceURL` the recording, `DTMF` the IVR keys). Both: `SourceNumber`, `DestinationNumber`, `DisplayNumber`, `StartTime`, `DataSource` "Bonvoice", `AccountID`, `callID`, `Direction` (Inbound / OutBound), `Leg` (A caller, B callee), `Status`, `AgentStatus`, `eventID`, `callBackParentID`, `callBackParams`. JSON or form-encoded (docs). |
+| Webhooks | Bonvoice POSTs to one address of ours: *Call Notification* (`callType` 0 the call started, 1 answered, 2 hung up; live also 0.5, see below) and *Call Hangup* (adds `EndTime`, `ResourceURL` the recording, `DTMF` the IVR keys). Both: `SourceNumber`, `DestinationNumber`, `DisplayNumber`, `StartTime`, `DataSource` "Bonvoice", `AccountID`, `callID`, `Direction` (Inbound / OutBound), `Leg` (A caller, B callee), `Status`, `AgentStatus`, `eventID`, `callBackParentID`, `callBackParams`. JSON or form-encoded (docs). |
 | Setting the webhook | Not in Bonvoice's panel: Bonvoice support sets the URL, and can add a fixed secret header (support). |
 | Status | `ANSWERED`, `NOANSWER`, `CANCEL`, `BUSY` (support). |
 | Times | India time (support). |
@@ -40,11 +40,11 @@ read in full on 2026-12-02) and Bonvoice support's answers of 2026-12-02. Bonvoi
 | First real click-to-calls (2026-12-04) | Both legs carry the **lead in `SourceNumber` and the telecaller in `DestinationNumber`** (the documentation has it the other way round), `DisplayNumber` our caller ID, `CallDuration` empty. Leg B: `Status` the lead's answer (`CANCEL` when unanswered), `AgentStatus` the telecaller's (`ANSWERED`). Leg A of a call the telecaller didn't pick up: `Status` `"None"`, `AgentStatus` `NOANSWER`. `callID` differs per leg, `eventID` is ours on both. No Call Notification arrived for them. |
 | Lookups | `GET get-autocall-log/<eventID>/` (a click-to-call's legs), `GET get-call-record/<callID>/`, `GET external-route-list/` (docs). There is **no list of calls by date** and **no hang-up API**. |
 | Calls of 2026-12-05 | A connected click-to-call reports leg B `ANSWERED` with a `ResourceURL` (recording and AI summary stored). Incoming missed calls carry no `DestinationNumber`; IVR timeouts come as `NOINPUT` (a missed call). A telecaller rang `04843506380` from their own mobile and became a lead: a caller whose number is a mapped telecaller's is now **never made a lead** (`calls.is_telecaller_number`); the call is still stored, without a lead or Call back task. |
+| First Call Notifications (2026-12-07) | Turned on by Bonvoice support. While an incoming call rings an agent they send **`callType` `"0.5"`** with `AgentStatus` `DIALLING` and the agent in `DestinationNumber` (no Leg, no Status; extra field `DepartmentName`). Not in the docs: until v1.4 these were ignored, so no *Incoming call* notice showed. |
 
 ### 1.2 Still assumed
 
-- Call Notifications (the live state) arrive once Bonvoice support turns them on; until then the
-  call box shows *Calling your phone…* until the Call Hangup.
+- Which `callType` values a click-to-call's notifications carry (only an incoming 0.5 seen so far).
 - With ring-all, each agent rung on an incoming call may also send a leg B (the first real
   incoming call sent one report, without a Leg).
 
@@ -105,16 +105,19 @@ Length: `CallDuration` when sent, else `EndTime − StartTime`; on an answered c
 talk time. The recording (`ResourceURL`) is kept only for an answered call and downloaded into a
 private File in the background, as every provider's.
 
-**Live state** (`bonvoice.parse_live`, Call Notification `callType` 0 or 1; 2 is left to the
-hang-up report):
+**Live state** (`bonvoice.parse_live`, Call Notification `callType` 0, 0.5 (an agent being
+dialled) or 1; 2 is left to the hang-up report):
 
-| Call | Leg | callType 0 | callType 1 |
+| Call | Leg | callType 0 / 0.5 | callType 1 |
 | --- | --- | --- | --- |
 | Click-to-call | A (telecaller) | Ringing | Agent picked (the lead's phone rings) |
 | Click-to-call | B (lead) | Agent picked | On call |
 | Incoming | any | Ringing (the agent in `DestinationNumber` sees *Incoming call*) | On call |
 
-With ring-all the first agent's event makes the TBO Call, so only that agent sees the notice.
+The first event makes the TBO Call. A later ringing event naming another agent (a start that
+named nobody, then the agent dialled; or the next agent in a hunt) moves the call to that agent
+(`calls.ring_next_agent`), so the notice follows the phone ringing now. With ring-all, the last
+agent dialled sees it.
 
 ## 4. Click-to-call (`calls.click_to_call`)
 

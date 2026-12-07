@@ -180,7 +180,7 @@ def receive_live(event: dict) -> dict:
 	if not live:
 		return {"ok": True, "ignored": True}
 	existing = frappe.db.get_value(
-		DOCTYPE, {"call_id": live["call_id"]}, ["name", "last_event", "live_status"], as_dict=True
+		DOCTYPE, {"call_id": live["call_id"]}, ["name", "agent", "last_event", "live_status"], as_dict=True
 	)
 	if existing:
 		return advance_live_call(existing, live)
@@ -212,13 +212,26 @@ def advance_live_call(existing, live: dict) -> dict:
 	"""Move a stored call to the live status of a newer Live Call event; a closed call, or a
 	status it already has or has passed, is a duplicate."""
 	rank = {RINGING: 1, AGENT_PICKED: 2, ON_CALL: 3}
-	if existing.last_event != LIVE_EVENT or rank[live["live_status"]] <= rank.get(existing.live_status, 0):
+	if existing.last_event != LIVE_EVENT:
 		return {"ok": True, "duplicate": True}
+	if rank[live["live_status"]] <= rank.get(existing.live_status, 0):
+		return ring_next_agent(existing, live)
 	frappe.db.set_value(
 		DOCTYPE,
 		existing.name,
 		{"live_status": live["live_status"], **picked_times(live["live_status"])},
 	)
+	return {"ok": True}
+
+
+def ring_next_agent(existing, live: dict) -> dict:
+	"""Bonvoice dials an incoming call's agents one by one, each with a Call Notification naming
+	them, after a first one that names nobody: the "Incoming call" notice follows the phone
+	ringing now. Anything else at the same status is a duplicate."""
+	agent = map_agent(live["agent"]) if existing.live_status == RINGING == live["live_status"] else None
+	if not agent or agent == existing.agent:
+		return {"ok": True, "duplicate": True}
+	frappe.db.set_value(DOCTYPE, existing.name, {"agent": agent, "agent_ref": agent_ref(live["agent"])})
 	return {"ok": True}
 
 
