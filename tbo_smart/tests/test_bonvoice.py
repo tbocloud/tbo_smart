@@ -133,6 +133,17 @@ class TestIncoming(TestBonvoice):
 		self.assertTrue(call.lead)
 		self.assertEqual(frappe.db.get_value("Lead", call.lead, "lead_owner"), BDE)
 
+	def test_a_telecaller_trying_our_number_is_not_made_a_lead(self):
+		# seen live: a telecaller rang the IVR from their own mobile, nobody answered
+		post_bonvoice_webhook(
+			bonvoice_hangup(
+				callID="BV-SELF", SourceNumber="9000000001", DestinationNumber=None, Status="NOANSWER"
+			)
+		)
+		call = self.call_of("BV-SELF")
+		self.assertEqual((call.status, call.lead, call.call_back), ("Missed", None, None))
+		self.assertFalse(frappe.db.exists("Lead", {"mobile_no": ["like", "%9000000001"]}))
+
 	def test_the_recording_is_downloaded_into_a_private_file(self):
 		with patch(
 			"tbo_smart.telephony.calls.requests.get", return_value=myoperator_response(200, {}, content=AUDIO)
