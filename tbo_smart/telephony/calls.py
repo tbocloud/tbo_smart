@@ -446,6 +446,11 @@ def agent_number_tails() -> set[str]:
 	}
 
 
+def is_telecaller_number(number: str | None) -> bool:
+	"""A telecaller ringing our own number (to try the IVR) is not a new customer."""
+	return bool(number) and callerdesk.tail(number) in agent_number_tails()
+
+
 def stored_call(call_id: str):
 	return frappe.db.get_value(DOCTYPE, {"call_id": call_id}, ["name", "last_event"], as_dict=True)
 
@@ -483,7 +488,12 @@ def process_call(call: str) -> None:
 	doc.customer_number = doc.customer_number or started.get("number")
 	if not doc.lead:
 		doc.lead = started.get("lead") or find_lead(doc.customer_number)
-	if not doc.lead and doc.direction == INCOMING and cint(setting("telephony_create_leads")):
+	if (
+		not doc.lead
+		and doc.direction == INCOMING
+		and cint(setting("telephony_create_leads"))
+		and not is_telecaller_number(doc.customer_number)
+	):
 		doc.lead = new_caller_lead(doc.customer_number, doc.agent or fallback_owner())
 	if doc.lead:
 		owner = frappe.db.get_value("Lead", doc.lead, "lead_owner")

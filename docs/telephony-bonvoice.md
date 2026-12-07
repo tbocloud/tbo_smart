@@ -1,4 +1,4 @@
-# Telephony through Bonvoice (living spec, v1.2)
+# Telephony through Bonvoice (living spec, v1.3)
 
 **Status:** built 2026-12-02; the first real incoming call landed on its lead with its recording on
 2026-12-04, and the first click-to-calls the same day (one the lead didn't answer, one the
@@ -39,11 +39,10 @@ read in full on 2026-12-02) and Bonvoice support's answers of 2026-12-02. Bonvoi
 | First real incoming call (2026-12-04) | No `Leg`; `DestinationNumber` the agent with a trunk 0 (`09…`); `CallDuration` the talk time (20 s of a 49 s StartTime–EndTime); `ResourceURL` an `https://` link with no extension that downloads **without the token** and serves **WAV**; times `yyyy-mm-dd hh:mm:ss`. Extra fields: `Network`, `TransferAgent`, `HangupBy`, `callerCountryCode`. |
 | First real click-to-calls (2026-12-04) | Both legs carry the **lead in `SourceNumber` and the telecaller in `DestinationNumber`** (the documentation has it the other way round), `DisplayNumber` our caller ID, `CallDuration` empty. Leg B: `Status` the lead's answer (`CANCEL` when unanswered), `AgentStatus` the telecaller's (`ANSWERED`). Leg A of a call the telecaller didn't pick up: `Status` `"None"`, `AgentStatus` `NOANSWER`. `callID` differs per leg, `eventID` is ours on both. No Call Notification arrived for them. |
 | Lookups | `GET get-autocall-log/<eventID>/` (a click-to-call's legs), `GET get-call-record/<callID>/`, `GET external-route-list/` (docs). There is **no list of calls by date** and **no hang-up API**. |
+| Calls of 2026-12-05 | A connected click-to-call reports leg B `ANSWERED` with a `ResourceURL` (recording and AI summary stored). Incoming missed calls carry no `DestinationNumber`; IVR timeouts come as `NOINPUT` (a missed call). A telecaller rang `04843506380` from their own mobile and became a lead: a caller whose number is a mapped telecaller's is now **never made a lead** (`calls.is_telecaller_number`); the call is still stored, without a lead or Call back task. |
 
 ### 1.2 Still assumed
 
-- A click-to-call both people answered reports leg B `ANSWERED` with a `ResourceURL` (not yet
-  seen: the first two weren't connected).
 - Call Notifications (the live state) arrive once Bonvoice support turns them on; until then the
   call box shows *Calling your phone…* until the Call Hangup.
 - With ring-all, each agent rung on an incoming call may also send a leg B (the first real
