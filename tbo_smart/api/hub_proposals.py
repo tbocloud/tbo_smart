@@ -231,6 +231,9 @@ def get_proposal_options(acting_user: str | None = None) -> dict:
 			"enabled": True,
 			"ai": p.ai_enabled(),
 			"can_edit_templates": editor,
+			# send_proposal takes a subject: the hub shows its Subject box
+			"email_subject": True,
+			"email_template": p.email_template(),
 			"templates": p.templates(include_disabled=editor),
 			"packages": frappe.get_all(
 				presets.PACKAGE, filters={"enabled": 1}, pluck="name", order_by="name asc"
@@ -877,13 +880,15 @@ def send_proposal(
 	message: str | None = None,
 	attach_pdf: int | str = 0,
 	cc: str | None = None,
+	subject: str | None = None,
 	acting_user: str | None = None,
 ) -> dict:
-	"""Email the client the link (and the PDF with `attach_pdf`), copying `cc`. Refused with the
-	reasons while anything blocks it (`send_blockers`), e.g. pricing waiting for approval."""
+	"""Email the client the link (and the PDF with `attach_pdf`), copying `cc`, under `subject`
+	(blank: the document type's own). Refused with the reasons while anything blocks it
+	(`send_blockers`), e.g. pricing waiting for approval."""
 	with acting_as(acting_user):
 		doc = get_doc(name, "write")
-		p.send(doc, recipients, message, bool(cint(attach_pdf)), cc)
+		p.send(doc, recipients, message, bool(cint(attach_pdf)), cc, subject)
 		return payload(doc)
 
 
@@ -903,6 +908,18 @@ def set_default_letter_head(letter_head: str | None = None, acting_user: str | N
 		p.require_proposals()
 		presets.require_preset_editor()
 		media.set_default_letter_head(letter_head or None)
+	return get_proposal_options(acting_user)
+
+
+@frappe.whitelist(methods=["POST"])
+def save_email_template(
+	subject: str | None = None, message: str | None = None, acting_user: str | None = None
+) -> dict:
+	"""The subject and message every proposal's Send starts with (anyone who edits leads).
+	Returns the options."""
+	with acting_as(acting_user):
+		p.require_proposals()
+		p.save_email_template(subject, message)
 	return get_proposal_options(acting_user)
 
 

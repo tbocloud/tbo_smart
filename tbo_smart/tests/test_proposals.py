@@ -473,6 +473,7 @@ class TestSending(ProposalTestCase):
 		self.assertEqual(make.call_args.kwargs["attachments"][0]["fname"], f"{proposal['name']}.pdf")
 		self.assertEqual(make.call_args.kwargs["cc"], "accounts@client.example")
 		self.assertIn("Hi Asha", make.call_args.kwargs["content"])
+		self.assertNotIn("Your proposal", make.call_args.kwargs["subject"])
 		self.assertEqual(frappe.db.get_value("Lead", self.lead, "tbo_stage"), PROPOSAL_SENT)
 		self.assertEqual(sent["tracking"]["sent_to"], frappe.db.get_value("Lead", self.lead, "email_id"))
 		# a sent proposal is changed through a revision
@@ -482,6 +483,29 @@ class TestSending(ProposalTestCase):
 		lead = hub_leads.get_lead(self.lead, acting_user=BDE)
 		self.assertEqual(lead["proposals"][0]["name"], proposal["name"])
 		self.assertIn("proposal", [item["kind"] for item in lead["timeline"]])
+
+	def test_send_uses_the_subject_given(self):
+		proposal = make_hub_proposal(self.lead, BDE, TEMPLATE)
+		_sent, make = send_hub_proposal(proposal["name"], BDE, subject="  Your proposal\n from TBO ")
+		self.assertEqual(make.call_args.kwargs["subject"], "Your proposal from TBO")
+		self.assertTrue(hub.get_proposal_options(acting_user=BDE)["email_subject"])
+
+	def test_a_salesperson_saves_the_team_email_template(self):
+		self.addCleanup(p.save_email_template, None, None)
+		options = hub.save_email_template(
+			"  Our proposal\n for {client} ", "Dear {contact},\n\nHere it is.\n", acting_user=BDE
+		)
+		self.assertEqual(
+			options["email_template"],
+			{"subject": "Our proposal for {client}", "message": "Dear {contact},\n\nHere it is."},
+		)
+		self.assertRaises(frappe.ValidationError, hub.save_email_template, "x" * 141, "", acting_user=BDE)
+		self.assertRaises(frappe.ValidationError, hub.save_email_template, "", "x" * 2001, acting_user=BDE)
+		# blank goes back to the standard wording
+		cleared = hub.save_email_template("", "", acting_user=BDE)["email_template"]
+		self.assertEqual(cleared, {"subject": "", "message": ""})
+		with patch("frappe.has_permission", return_value=False):
+			self.assertRaises(frappe.PermissionError, p.save_email_template, "Hi", "")
 
 	def test_send_needs_an_outgoing_email_account(self):
 		proposal = make_hub_proposal(self.lead, BDE, TEMPLATE)

@@ -68,6 +68,8 @@ MAX_SECTIONS = 30
 MAX_HEADING = 140
 MAX_BODY = 8000
 MAX_REASON = 1000
+MAX_SUBJECT = 140
+MAX_EMAIL_MESSAGE = 2000
 TOKEN = re.compile(r"^[0-9a-f]{32}$")
 
 TRACKING_FIELDS = (
@@ -1187,18 +1189,19 @@ def send(
 	message: str | None = None,
 	attach_pdf: bool = False,
 	cc: str | None = None,
+	subject: str | None = None,
 ) -> None:
 	"""Email the client the link (and with `attach_pdf` the PDF), copying `cc` (comma-separated),
-	recorded as a Communication on the lead. The quotation goes out with it (quotations.mark_sent:
-	submitted, Sent to Client, the lead to Proposal Sent and a follow-up); without one the lead
-	moves to Proposal Sent."""
+	under `subject` (blank: the document type's own), recorded as a Communication on the lead.
+	The quotation goes out with it (quotations.mark_sent: submitted, Sent to Client, the lead to
+	Proposal Sent and a follow-up); without one the lead moves to Proposal Sent."""
 	refuse_while_blocked(doc)
 	lead = frappe.db.get_value("Lead", doc.lead, ["email_id", "lead_name", "company_name"], as_dict=True)
 	to = (recipients or lead.email_id or "").strip()
 	if not to:
 		frappe.throw(_("The lead has no email. Give the address to send it to."))
 	release(doc, "Email", to)
-	email(doc, lead, to, message, attach_pdf, (cc or "").strip() or None)
+	email(doc, lead, to, message, attach_pdf, (cc or "").strip() or None, subject)
 
 
 def share(doc) -> str:
@@ -1255,7 +1258,15 @@ def send_price(doc, via: str) -> None:
 		advance_lead(doc.lead, PROPOSAL_SENT, _("proposal {0} sent").format(doc.name))
 
 
-def email(doc, lead, to: str, message: str | None, attach_pdf: bool, cc: str | None = None) -> None:
+def email(
+	doc,
+	lead,
+	to: str,
+	message: str | None,
+	attach_pdf: bool,
+	cc: str | None = None,
+	subject: str | None = None,
+) -> None:
 	from frappe.core.doctype.communication.email import make
 
 	company = frappe.db.get_value("Company", frappe.defaults.get_global_default("company"), "company_name")
@@ -1276,11 +1287,41 @@ def email(doc, lead, to: str, message: str | None, attach_pdf: bool, cc: str | N
 		name=doc.lead,
 		recipients=to,
 		cc=cc,
-		subject=said["subject"].format(company) if company else doc.title,
+		subject=" ".join((subject or "").split())[:MAX_SUBJECT]
+		or (said["subject"].format(company) if company else doc.title),
 		content=content,
 		send_email=1,
 		attachments=attachments,
 	)
+
+
+def email_template() -> dict:
+	"""TBO Smart Settings → the subject and message a proposal's Send starts with, placeholders
+	({client}, {contact}, {title}, {my_name}) unfilled: the hub fills them in. Blank: the
+	standard wording."""
+	return {
+		"subject": setting("proposal_email_subject") or "",
+		"message": setting("proposal_email_message") or "",
+	}
+
+
+def save_email_template(subject: str | None, message: str | None) -> None:
+	"""The team's one template, which anyone who edits leads may change (the owner's request
+	of 2026-12-08: salespeople, not only the preset editors)."""
+	if not frappe.has_permission("Lead", "write"):
+		frappe.throw(_("Only people who edit leads may change the proposal email."), frappe.PermissionError)
+	subject = " ".join((subject or "").split())
+	message = (message or "").strip()
+	if len(subject) > MAX_SUBJECT:
+		frappe.throw(_("Keep the subject to {0} characters.").format(MAX_SUBJECT))
+	if len(message) > MAX_EMAIL_MESSAGE:
+		frappe.throw(_("Keep the message to {0} characters.").format(MAX_EMAIL_MESSAGE))
+	frappe.db.set_single_value(
+		"TBO Smart Settings",
+		{"proposal_email_subject": subject or None, "proposal_email_message": message or None},
+	)
+	# a cached settings document saved later must not write the old values back
+	frappe.clear_document_cache("TBO Smart Settings", "TBO Smart Settings")
 
 
 # ---------- the client's page ----------
