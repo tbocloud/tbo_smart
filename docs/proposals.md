@@ -612,9 +612,20 @@ focus ring, 44px targets.
    to Proposal Sent.
 3. An email to the lead (or `recipients`) with the message and the link (and with `attach_pdf`
    the PDF), copying `cc` (comma-separated addresses, optional; added 2026-12-03 at the owner's
-   request), as a Communication on the lead's timeline.
+   request), as a Communication on the lead's timeline. Its subject is `subject` when given
+   (spaces collapsed, cut at 140), else the type's own ("{company}: our proposal"); added
+   2026-12-08. Options say `email_subject: true` so the hub shows its Subject box only on a site
+   that uses it.
 4. The proposal becomes **Sent** with `sent_on` and `sent_to`; uploads it doesn't show are deleted.
    Sending again resends the same link.
+
+**The team's email template** (the owner's request of 2026-12-08): TBO Smart Settings →
+**Proposal email subject** and **Proposal email message**, one template per site, which the hub's
+Send dialog starts from for a proposal. Anyone with write on Lead may change it through
+`save_email_template` (the hub's Settings → Rates and proposals), not only the preset editors:
+salespeople own their wording. The text is stored with its placeholders (`{client}`,
+`{contact}`, `{title}`, `{my_name}`) and the hub fills them in, so the salesperson sees and can
+change the final words before sending; nothing is filled in here. Blank: the standard wording.
 
 ## 7. Daily
 

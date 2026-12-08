@@ -120,6 +120,8 @@
   "proposal_day_rate",
   "proposal_branch_rate",
   "proposal_ai_daily_limit",
+  "proposal_email_subject",
+  "proposal_email_message",
   "client_documents_section",
   "proposal_is_quotation",
   "enable_quotation_documents",
@@ -965,6 +967,21 @@
    "description": "At most this many AI writes (a whole draft or one section) a day, so cost stays capped."
   },
   {
+   "fieldname": "proposal_email_subject",
+   "fieldtype": "Data",
+   "label": "Proposal email subject",
+   "length": 140,
+   "depends_on": "eval:doc.enable_proposals",
+   "description": "The subject a proposal's Send starts with; the salesperson can change it before sending. Blank: \"{company}: our proposal\". Anyone who edits leads can change it from the hub. Placeholders, filled in by the hub: {client}, {contact}, {title}, {my_name}."
+  },
+  {
+   "fieldname": "proposal_email_message",
+   "fieldtype": "Small Text",
+   "label": "Proposal email message",
+   "depends_on": "eval:doc.enable_proposals",
+   "description": "The message above the proposal's link. Blank: \"Dear {client},\" and a standard line. Placeholders, filled in by the hub: {client}, {contact}, {title}, {my_name}."
+  },
+  {
    "fieldname": "client_documents_section",
    "fieldtype": "Section Break",
    "label": "Client documents after the proposal",
@@ -1543,7 +1560,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tbo Smart",
  "name": "TBO Smart Settings",
