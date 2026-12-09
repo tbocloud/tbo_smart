@@ -79,7 +79,11 @@ documents → **The proposal is the quotation** (Check, default on; the patch
   reference is the proposal's own (`PROP-…`) and version. Staff see it in the hub (the builder's
   pricing block and the lead's Quotations, each with a desk link).
 - **Tracing:** the Quotation's `tbo_proposal` names the proposal it prices; ERPNext's mapper
-  carries it to the Sales Order and the Sales Invoice (`lead-pipeline.md` §9.5).
+  carries it to the Sales Order and the Sales Invoice (`lead-pipeline.md` §9.5). A proposal
+  deleted (from the desk too) lets go of it first (`Proposal.release_quotations`): each Quotation
+  naming it then names the latest other version pricing from it, or none, so the back-reference
+  never blocks the delete and the quotation stays. A Sales Order or Sales Invoice that names it
+  still does: accounts keep their trace.
 
 Off: everything as below (the Quotation document after the proposal, the agreement from the
 accepted quotation), unchanged.

@@ -164,6 +164,25 @@ class Proposal:
 	def after_insert(self):
 		self.start_family()
 
+	def on_trash(self):
+		self.release_quotations()
+
+	def release_quotations(self):
+		"""Each Quotation that names this proposal as the document it prices (`tbo_proposal`) now
+		names the latest other version pricing from it, or none: a back-reference that would
+		otherwise block deleting the proposal from the desk. The quotation itself stays."""
+		for quotation in frappe.get_all("Quotation", filters={"tbo_proposal": self.name}, pluck="name"):
+			others = frappe.get_all(
+				DOCTYPE,
+				filters={"quotation": quotation, "name": ["!=", self.name]},
+				order_by="revision_no desc",
+				pluck="name",
+				limit=1,
+			)
+			frappe.db.set_value(
+				"Quotation", quotation, "tbo_proposal", others[0] if others else None, update_modified=False
+			)
+
 	def check_sections(self):
 		if len(self.sections) > MAX_SECTIONS:
 			frappe.throw(_("A proposal has at most {0} blocks.").format(MAX_SECTIONS))
@@ -1038,7 +1057,8 @@ def delete_draft(doc) -> None:
 
 def drop_quotation(doc) -> None:
 	"""The draft's quotation unlinked from it, and deleted when it is a draft no other version
-	prices from (anything else linking to it keeps it)."""
+	prices from (anything else linking to it keeps it). A quotation that stays is pointed at
+	the version now pricing from it by the draft's own delete (`release_quotations`)."""
 	quotation = doc.quotation
 	if not quotation or not frappe.db.exists("Quotation", quotation):
 		return
@@ -1049,10 +1069,6 @@ def drop_quotation(doc) -> None:
 		pluck="name",
 	)
 	frappe.db.set_value(DOCTYPE, doc.name, "quotation", None, update_modified=False)
-	if frappe.db.get_value("Quotation", quotation, "tbo_proposal") == doc.name:
-		frappe.db.set_value(
-			"Quotation", quotation, "tbo_proposal", others[0] if others else None, update_modified=False
-		)
 	if others or frappe.db.get_value("Quotation", quotation, "docstatus") != 0:
 		return
 	try:

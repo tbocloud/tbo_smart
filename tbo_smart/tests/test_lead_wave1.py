@@ -171,6 +171,21 @@ class TestDuplicates(Wave1Case):
 			},
 		)
 
+	def test_a_lead_the_acting_user_cannot_open_comes_without_its_email_and_number(self):
+		phone = ten_digits()
+		lead = make_lead(
+			ONE,
+			"Wave1 Private",
+			email_id=f"Dup.Private{DOMAIN}",
+			mobile_no=phone,
+			company_name="Wave1 Private Co",
+		)
+		frappe.set_user(HUB)
+		[hidden] = hub.find_duplicate_leads(company="Wave1 Private Co", acting_user=OUTSIDER)
+		self.assertEqual((hidden["name"], hidden["email_id"], hidden["mobile_no"]), (lead, None, None))
+		[shown] = hub.find_duplicate_leads(company="Wave1 Private Co", acting_user=MANAGER)
+		self.assertTrue(shown["email_id"] and shown["mobile_no"])
+
 	def test_at_most_five_come_back(self):
 		for index in range(6):
 			make_lead(ONE, f"Wave1 Many {index}", company_name="Wave1 Crowd")
