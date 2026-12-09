@@ -1472,10 +1472,10 @@ def find_duplicate_leads(
 	exact): [{name, lead_name, company_name, email_id, mobile_no, lead_owner, owner_name,
 	tbo_stage, matched_on}], matched_on being some of "email", "phone", "company". `exclude` is
 	a lead to leave out (the one being edited). It searches every lead, not only those the
-	acting user may see, and returns only those identifying fields: it exists so nobody works
-	an enquiry a colleague already has."""
+	acting user may see, so nobody works an enquiry a colleague already has; a lead they may not
+	read comes back without its email and number."""
 	with acting_as(acting_user):
-		return duplicates.find_duplicates(email, phone, company, exclude)
+		return duplicates.for_reader(duplicates.find_duplicates(email, phone, company, exclude))
 
 
 @frappe.whitelist()

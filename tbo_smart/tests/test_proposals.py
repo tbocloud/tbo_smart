@@ -553,6 +553,17 @@ class TestSending(ProposalTestCase):
 		self.assertFalse(frappe.db.exists("Quotation", quotation))
 		self.assertTrue(frappe.db.exists("TBO AI Usage Log", {"reference_name": proposal["name"]}))
 
+	def test_a_proposal_deleted_from_the_desk_lets_go_of_its_quotation(self):
+		proposal = make_hub_proposal(self.lead, BDE, TEMPLATE)
+		quotation = price_hub_proposal(proposal["name"], BDE, SERVICE)["quotation"]["name"]
+		send_hub_proposal(proposal["name"], BDE)
+		self.assertEqual(frappe.db.get_value("Quotation", quotation, "tbo_proposal"), proposal["name"])
+		# the Quotation's back-reference no longer blocks the delete; the quotation stays
+		frappe.set_user("Administrator")
+		frappe.delete_doc(p.DOCTYPE, proposal["name"])
+		self.assertFalse(frappe.db.exists(p.DOCTYPE, proposal["name"]))
+		self.assertIsNone(frappe.db.get_value("Quotation", quotation, "tbo_proposal"))
+
 	def test_the_page_draws_the_proposal_as_graphics(self):
 		proposal = make_hub_proposal(self.lead, BDE, TEMPLATE, 0, {"amc": 1, "amc_plan": "Premium"})
 		price_hub_proposal(proposal["name"], BDE, SERVICE)

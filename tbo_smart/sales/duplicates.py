@@ -144,6 +144,16 @@ def find_duplicates(
 	]
 
 
+def for_reader(matches: list[dict]) -> list[dict]:
+	"""The matches as the session user may be shown them: a lead they may not read keeps its
+	name, owner, stage and what it matched on (enough to see a colleague has the enquiry), not
+	its email or number."""
+	for match in matches:
+		if not frappe.has_permission("Lead", "read", match["name"]):
+			match["email_id"] = match["mobile_no"] = None
+	return matches
+
+
 def blocking(matches: list[dict]) -> dict | None:
 	"""The first match on email or phone: those are the same person, a company alone is not."""
 	return next((match for match in matches if set(match["matched_on"]) & {"email", "phone"}), None)
@@ -161,11 +171,11 @@ def refuse_duplicate(email: str | None, phone: str | None, company: str | None) 
 	matches = find_duplicates(email, phone, company)
 	taken = next((match for match in matches if "phone" in match["matched_on"]), None)
 	if taken:
-		frappe.response["matches"] = matches
+		frappe.response["matches"] = for_reader(matches)
 		frappe.throw(number_taken_message(taken, phone), frappe.DuplicateEntryError)
 	match = blocking(matches)
 	if match:
-		frappe.response["matches"] = matches
+		frappe.response["matches"] = for_reader(matches)
 		frappe.throw(duplicate_message(match), frappe.DuplicateEntryError)
 
 
