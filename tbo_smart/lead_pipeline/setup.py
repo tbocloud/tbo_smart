@@ -238,6 +238,16 @@ def get_pipeline_fields() -> dict:
 				"read_only": 1,
 				"depends_on": "eval:doc.tbo_handed_over",
 			},
+			# other people at the same company, added instead of a second lead (sales/contacts.py)
+			{
+				"fieldname": "tbo_contacts",
+				"fieldtype": "Table",
+				"options": "TBO Lead Contact",
+				"label": "Contacts",
+				"insert_after": "tbo_numbers",
+				"no_copy": 1,
+				"description": "Other people at the same company. Their mobile is also in Numbers.",
+			},
 			{
 				"fieldname": "tbo_lost_reason",
 				"fieldtype": "Link",
@@ -376,6 +386,14 @@ def get_pipeline_fields() -> dict:
 				"fieldtype": "Small Text",
 				"label": "Address",
 				"insert_after": "tbo_business_type",
+			},
+			{
+				# with the city, what says two leads are the same company (sales/contacts.py)
+				"fieldname": "tbo_pincode",
+				"fieldtype": "Data",
+				"label": "Pincode",
+				"insert_after": "tbo_address",
+				"length": 20,
 			},
 			{
 				# where a prospect came from (docs/prospecting.md §4): the provider's id for the place,

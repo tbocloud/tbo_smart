@@ -15,7 +15,7 @@ from tbo_smart.lead_bank import REGION_INFO, check_region, department_for, detec
 from tbo_smart.lead_pipeline import lead_category, lead_place
 from tbo_smart.lead_pipeline.proposal_media import decode
 from tbo_smart.lead_pipeline.setup import MANAGEMENT_ROLE, STAFF_REFERRAL
-from tbo_smart.sales import duplicates
+from tbo_smart.sales import contacts, duplicates
 from tbo_smart.sales.assignment import is_round_robin
 
 FIELDS = {
@@ -115,6 +115,19 @@ def add_repeat(match: dict, user: str, data) -> dict:
 	if data.note:
 		text = f"{text}\n{data.note}"
 	add_comment(match["name"], user, text)
+	# someone else at a business we have: one of its contacts (sales/contacts.py)
+	if data.contact_name and (data.mobile_no or data.phone or data.email_id):
+		try:
+			contacts.add_contact(
+				match["name"],
+				data.contact_name,
+				email_id=data.email_id or None,
+				mobile_no=data.mobile_no or data.phone or None,
+				check_permission=False,
+			)
+		except (frappe.ValidationError, frappe.DuplicateEntryError):
+			# the lead's own person, or already a contact: the comment says it all
+			pass
 	answer = duplicate_answer(match, user)
 	return {
 		"created": False,

@@ -17,7 +17,7 @@ from frappe.model.rename_doc import rename_doc
 from frappe.utils import cint
 
 from tbo_smart import lead_source
-from tbo_smart.sales import LEAD, departments, numbers
+from tbo_smart.sales import LEAD, contacts, departments, duplicates, numbers
 from tbo_smart.sales.activities import add_note
 
 # filled from the merged lead only where the kept lead has nothing
@@ -153,6 +153,7 @@ def merge_leads(keep: str, merge: str) -> str:
 	moved["numbers"] = len(new_number_rows(merge, keep))
 	label = label_of(merged)
 	copy_numbers(kept, merged)
+	copy_contacts(kept, merged)
 	fill_empty_fields(kept, merged)
 	# the merged lead still holds its numbers until it is renamed into the kept one
 	kept.flags.merging = merge
@@ -191,6 +192,28 @@ def copy_numbers(kept, merged) -> None:
 			quiet=True,
 		)
 		copy.update({"status": row.status, "added_by": row.added_by, "added_on": row.added_on})
+
+
+def copy_contacts(kept, merged) -> None:
+	"""The merged lead's contacts (sales/contacts.py) the kept lead lacks, by email or number."""
+	have = {
+		key
+		for row in kept.get(contacts.FIELD) or []
+		for key in ((row.email_id or "").lower(), duplicates.phone_key(row.mobile_no))
+		if key
+	}
+	for row in merged.get(contacts.FIELD) or []:
+		keys = {key for key in ((row.email_id or "").lower(), duplicates.phone_key(row.mobile_no)) if key}
+		if keys & have:
+			continue
+		kept.append(
+			contacts.FIELD,
+			{
+				field: row.get(field)
+				for field in ("contact_name", "designation", "email_id", "mobile_no", "added_by", "added_on")
+			},
+		)
+		have |= keys
 
 
 def fill_empty_fields(kept, merged) -> None:

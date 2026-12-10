@@ -22,10 +22,14 @@ from frappe.utils import get_datetime
 
 from tbo_smart.api.mobile.crm import any_of, phone_criterion, text_criterion
 from tbo_smart.api.mobile.utils import get_full_names
+from tbo_smart.lead_pipeline.statuses import CLOSED_LOST, CLOSED_WON
 from tbo_smart.sales import SETTINGS, numbers
 from tbo_smart.smart_leads.utils import match_digits
 
 MAX_MATCHES = 5
+# leads of one company name read to compare their website and place
+MAX_COMPANY_ROWS = 50
+CLOSED_STAGES = (CLOSED_WON, CLOSED_LOST)
 MIN_PHONE_DIGITS = 7
 PHONE_FIELDS = ("mobile_no", "phone", "whatsapp_no")
 MATCH_FIELDS = ("name", "lead_name", "company_name", "email_id", "mobile_no", "lead_owner", "tbo_stage")
@@ -142,6 +146,83 @@ def find_duplicates(
 		}
 		for row in rows
 	]
+
+
+def website_key(website: str | None) -> str | None:
+	"""A website as its host, lowercase, without scheme, `www.`, port or path:
+	"https://www.Acme.in/about" and "acme.in" are the same site."""
+	text = (website or "").strip().lower()
+	text = re.sub(r"^[a-z][a-z0-9+.-]*://", "", text)
+	host = re.split(r"[/?#:]", text, maxsplit=1)[0].removeprefix("www.").strip(".")
+	return host or None
+
+
+def pincode_key(pincode: str | None) -> str | None:
+	"""A pincode as its digits."""
+	return re.sub(r"\D", "", pincode or "") or None
+
+
+def city_key(city: str | None) -> str | None:
+	"""A city, lowercase with its spaces tidied."""
+	return " ".join((city or "").lower().split()) or None
+
+
+def company_leads(
+	company: str | None,
+	department: str | None,
+	city: str | None = None,
+	pincode: str | None = None,
+	website: str | None = None,
+	exclude: str | None = None,
+) -> list[dict]:
+	"""The leads of the same company in `department` (docs/lead-departments.md §12): the same
+	company name (case-insensitive, exact) and the same address (city and pincode, both) or the
+	same website (its host). A name alone is not enough: two businesses may share it. Open leads
+	first, then Lost and Won ones, newest first within each; up to 5. [{name, lead_name,
+	company_name, email_id, mobile_no, lead_owner, owner_name, tbo_stage, tbo_department, website,
+	city, pincode, matched_on}], matched_on being "company" and "address" and/or "website".
+	Nothing without a company and a department. No permission check."""
+	company = (company or "").strip().lower()
+	site = website_key(website)
+	address = (city_key(city), pincode_key(pincode))
+	has_address = all(address)
+	if not (company and department and (site or has_address)):
+		return []
+	Lead = frappe.qb.DocType("Lead")
+	query = (
+		frappe.qb.from_(Lead)
+		.select(
+			*(Lead[field] for field in MATCH_FIELDS),
+			Lead.tbo_department,
+			Lead.website,
+			Lead.city,
+			Lead.tbo_pincode,
+			Lead.creation,
+		)
+		.where((Lower(Trim(Lead.company_name)) == company) & (Lead.tbo_department == department))
+	)
+	if exclude:
+		query = query.where(Lead.name != exclude)
+	rows = query.orderby(Lead.creation, order=frappe.qb.desc).limit(MAX_COMPANY_ROWS).run(as_dict=True)
+	found = []
+	for row in rows:
+		matched_on = ["company"]
+		if has_address and (city_key(row.city), pincode_key(row.tbo_pincode)) == address:
+			matched_on.append("address")
+		if site and website_key(row.website) == site:
+			matched_on.append("website")
+		if len(matched_on) > 1:
+			item = dict(row, matched_on=matched_on)
+			item["pincode"] = item.pop("tbo_pincode")
+			found.append(item)
+	# the newest open lead first; a Lost or Won one only when none is open
+	found.sort(key=lambda row: row["tbo_stage"] in CLOSED_STAGES)
+	found = found[:MAX_MATCHES]
+	names = get_full_names({row["lead_owner"] for row in found if row["lead_owner"]})
+	for row in found:
+		row.pop("creation")
+		row["owner_name"] = names.get(row["lead_owner"])
+	return found
 
 
 def for_reader(matches: list[dict]) -> list[dict]:

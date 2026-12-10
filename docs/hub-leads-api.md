@@ -51,6 +51,8 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 | `get_lead` | GET | `name`, `acting_user` | `{lead: Lead, timeline: [Item], quotations: [Quotation], proposals: [Proposal row], allowed_stages: [stage name]}` |
 | `create_lead` | POST | `data`, `allow_duplicate?` (1 to create past an email match, §2.9; never past a number), `acting_user` | as `get_lead` |
 | `find_duplicate_leads` | GET | `email?`, `phone?`, `company?`, `exclude?` (a lead name), `acting_user` | `[Match]` (§2.9) |
+| `find_company_leads` | GET | `company`, `department`, `city?`, `pincode?`, `website?`, `exclude?`, `acting_user` | `[Match + tbo_department, website, city, pincode]`, open leads first; `matched_on` has `company` and `address`/`website` (lead-departments.md §12) |
+| `add_lead_contact` | POST | `lead`, `contact_name`, `designation?`, `email_id?`, `mobile_no?` (one of the two), `acting_user` | `{lead, contacts: [Contact], can_read}` (lead-departments.md §12) |
 | `get_category_counts` | GET | `acting_user` | `{industry, state, district, org_size, last_call_result}`, each `{value: leads}` (§2.14, §2.16) |
 | `add_industry` | POST | `name`, `acting_user` | `{name, created}` (§2.14) |
 | `bulk_set_lead_category` | POST | `leads` (list of names), `values`, `acting_user` | `{updated, skipped: [{name, reason}]}` (§2.14) |

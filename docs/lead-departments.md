@@ -204,6 +204,36 @@ another active department (`hub_leads.handover_lead`):
 `hub_leads.get_handover_choices` lists the departments the lead may go to, with their members;
 `list_leads(handed_over=1)` keeps the handed-over leads, so a manager can list them all.
 
+## 12. One lead per company per department (`sales/contacts.py`)
+
+A company has **one lead in each department**. Another person from it becomes a **contact** on
+that lead, never a second lead.
+
+- **Same company** = the same company name (case-insensitive, exact) **and** department **and**
+  the same address (**city and pincode**, both) **or** the same website (its host:
+  `https://www.acme.in/x` = `acme.in`). A name alone isn't enough (`duplicates.company_leads`).
+  The Lead's address is `tbo_address`, `city` and `tbo_pincode` (created on migrate).
+- **Which lead:** the newest **open** one; a Lost or Closed – Won one only when none is open.
+- **A different department** has its own lead. A lead **without a department** isn't checked
+  until it gets one.
+- **Every way a lead is made** (Lead validate, `refuse_second_company_lead`):
+  - a person (the hub, the app, the desk) is refused with `CompanyLeadExists` (409), naming the
+    lead; the hub asks first (`hub_leads.find_company_leads`) and offers **Add as contact**;
+  - the website form and Meta lead ads add the person to the lead as a contact by themselves
+    (`contacts.absorb`, with the enquiry as a note); the Lead Bank adds them to the business it
+    found; a prospecting import skips the business;
+  - a **Data Import** row adds its person to the lead as a contact; the row is reported as not
+    imported, naming the lead;
+  - giving a lead a department or company name another lead of the company has there (the
+    pool, the desk, a handover) is refused.
+  - Not checked: the CRM cutover copy and a merge.
+- A **contact** is a row of the Lead's **Contacts** table (`tbo_contacts`, TBO Lead Contact:
+  name, designation, email, mobile, added by, added on). Their mobile is also added to the
+  lead's Numbers, so it can be called; the lead's main number stays (`hub_leads.add_lead_contact`).
+- Anyone who may create leads may add a contact, to a lead of any owner or department; the
+  owner is notified and the timeline says who added whom. A person already on the lead, or
+  whose email or number is on another lead, is refused. A merge carries contacts over.
+
 ## 9. Tests
 
 `tbo_smart/tests/test_lead_wave1.py`: round-robin order, wrap, skipping disabled users and the
