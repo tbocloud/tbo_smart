@@ -188,6 +188,22 @@ name, because "GrowthX" means nothing to the client).
   with no product shows the department name. Say that name when you introduce yourself.
 - You can see a lead's product but only managers change it. Ask your manager.
 
+## 11. Handover to another department (`sales/handover.py`)
+
+A lead's owner, a head of its department or a Sales/System Manager can hand the lead over to
+another active department (`hub_leads.handover_lead`):
+
+- the new owner is one of that department's **members** (its heads when it has none);
+- a **reason** is required (up to 500 characters);
+- the lead takes the new department, its lead type, the new owner, and loses its product
+  (a product belongs to a department);
+- it is flagged: `tbo_handed_over`, `tbo_handed_over_from`, `tbo_handed_over_by`,
+  `tbo_handed_over_on`, `tbo_handover_reason` (read only; created on migrate);
+- its open ToDos of the old owner go to the new owner, and the move is noted on the lead.
+
+`hub_leads.get_handover_choices` lists the departments the lead may go to, with their members;
+`list_leads(handed_over=1)` keeps the handed-over leads, so a manager can list them all.
+
 ## 9. Tests
 
 `tbo_smart/tests/test_lead_wave1.py`: round-robin order, wrap, skipping disabled users and the

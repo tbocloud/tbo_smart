@@ -45,7 +45,7 @@ from tbo_smart.outreach import replies, whatsapp
 from tbo_smart.prospecting import runs as prospect_runs
 from tbo_smart.prospecting import signals as prospect_signals
 from tbo_smart.query import aggregate
-from tbo_smart.sales import departments, duplicates, erpnext_installed, numbers, products, stale
+from tbo_smart.sales import departments, duplicates, erpnext_installed, handover, numbers, products, stale
 from tbo_smart.sales import merge as lead_merge
 from tbo_smart.sales.activities import (
 	OPEN,
@@ -178,6 +178,11 @@ LEAD_DETAIL_FIELDS = [
 	"tbo_lost_reason",
 	"tbo_lost_notes",
 	"tbo_won_amount",
+	"tbo_handed_over",
+	"tbo_handed_over_from",
+	"tbo_handed_over_by",
+	"tbo_handed_over_on",
+	"tbo_handover_reason",
 	"tbo_google_profile_url",
 	"tbo_maps_url",
 	"tbo_latitude",
@@ -322,6 +327,7 @@ def list_leads(
 	due: str | None = None,
 	due_from: str | None = None,
 	due_to: str | None = None,
+	handed_over: bool | int | str = False,
 	acting_user: str | None = None,
 ) -> dict:
 	"""The leads the acting user may see, newest change first: {rows, total}. `view`: all, mine
@@ -341,7 +347,8 @@ def list_leads(
 	`industry`, `state`, `district`, `org_size` and `product` (a product of the department) each take a value or a list (a JSON list in a
 	GET) and keep the leads with any of them; `last_call_result` does the same for the outcome of
 	the lead's last call (Connected, Not answered, Busy, Call back, Not interested, Wrong number);
-	`last_reply_class` the same for the class of its last email reply (Interested, Question, …)."""
+	`last_reply_class` the same for the class of its last email reply (Interested, Question, …).
+	`handed_over` keeps the leads handed over from another department (sales.handover)."""
 	if view not in VIEWS:
 		frappe.throw(_("view must be one of {0}.").format(", ".join(VIEWS)))
 	start = max(cint(start), 0)
@@ -353,6 +360,8 @@ def list_leads(
 			filters[lead_source.field()] = source
 		if department:
 			filters["tbo_department"] = department
+		if cint(handed_over):
+			filters["tbo_handed_over"] = 1
 		filters.update(lead_category.category_filters(industry, state, district, org_size, product))
 		if last_call_result:
 			filters["tbo_last_call_result"] = ("in", lead_calls.result_filter(last_call_result))
@@ -917,6 +926,10 @@ def lead_payload(name: str) -> dict:
 	lead.numbers = numbers.numbers_of(name)
 	lead.can_remove_numbers = numbers.can_remove()
 	lead.can_merge = lead_merge.can_merge(lead.tbo_department)
+	lead.can_hand_over = bool(lead.can_write and handover.can_hand_over(lead))
+	lead.handed_over_by_name = (
+		frappe.utils.get_fullname(lead.tbo_handed_over_by) if lead.tbo_handed_over_by else None
+	)
 	quotations = lead_quotations(name, QUOTATION_FIELDS)
 	proposals = lead_proposals(name) if proposals_enabled() else []
 	return {
@@ -1253,6 +1266,31 @@ def update_lead(name: str, data: dict | str, acting_user: str | None = None) -> 
 		lead.update(values)
 		lead.save()
 		schedule_follow_up(lead, data.get("next_follow_up"))
+		return lead_payload(name)
+
+
+@frappe.whitelist()
+def get_handover_choices(name: str, acting_user: str | None = None) -> dict:
+	"""{can_hand_over, departments: [{name, lead_type, members: [{user, full_name}]}]}: where the
+	acting user may hand lead `name` over to (sales.handover)."""
+	with acting_as(acting_user):
+		lead = frappe.get_doc("Lead", name)
+		lead.check_permission("read")
+		allowed = handover.can_hand_over(lead)
+		return {"can_hand_over": allowed, "departments": handover.choices(lead) if allowed else []}
+
+
+@frappe.whitelist(methods=["POST"])
+def handover_lead(
+	name: str, department: str, owner: str, reason: str, acting_user: str | None = None
+) -> dict:
+	"""Hands lead `name` over to `department`, owned by `owner` (one of its members), for
+	`reason`: the lead is flagged as handed over and the move noted on it. Returns the lead as
+	get_lead does, read as the acting user (who may no longer see it: then {handed_over: name})."""
+	with acting_as(acting_user):
+		handover.hand_over(name, department, owner, reason)
+		if not frappe.has_permission("Lead", "read", name):
+			return {"handed_over": name}
 		return lead_payload(name)
 
 
