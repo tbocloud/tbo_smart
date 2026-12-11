@@ -13,7 +13,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, validate_email_address
 
 from tbo_smart import lead_source
-from tbo_smart.sales import LEAD, SETTINGS, erpnext_installed
+from tbo_smart.sales import LEAD, SETTINGS, contacts, erpnext_installed
 from tbo_smart.sales.activities import add_note
 from tbo_smart.sales.departments import DEPARTMENT, DEPARTMENT_USER
 from tbo_smart.sales.duplicates import blocking, find_duplicates
@@ -43,12 +43,17 @@ def submit_website_lead(
 	company_name: str | None = None,
 	email_id: str | None = None,
 	mobile_no: str | None = None,
+	website: str | None = None,
+	city: str | None = None,
+	pincode: str | None = None,
 ) -> dict:
 	"""A website enquiry becomes a lead (round robin gives it an owner when its department has
 	that on) or, for a person we already have, a note on their lead. `hp` is the honeypot: a
 	real visitor leaves it empty, and a form filled in with it is dropped without a word. Needs
 	`name` and an `email` or `phone`; `lead_name`, `company_name`, `email_id` and `mobile_no`
-	are accepted as other names for `name`, `company`, `email` and `phone`. Returns {"ok": true}."""
+	are accepted as other names for `name`, `company`, `email` and `phone`. `website`, `city` and
+	`pincode` place the company: when it already has a lead in the department, the visitor is
+	added to that lead as a contact (sales.contacts) instead. Returns {"ok": true}."""
 	if (hp or "").strip() or not erpnext_installed():
 		return {"ok": True}
 	name, email, phone = clean(name or lead_name), clean(email or email_id), clean(phone or mobile_no)
@@ -69,7 +74,27 @@ def submit_website_lead(
 			_("{0} sent a website enquiry again.").format(existing["lead_name"] or existing["name"]),
 		)
 	else:
-		create_lead(name, email, phone, company, message, department, clean(source) or DEFAULT_SOURCE)
+		place = {
+			"website": clean(website) or None,
+			"city": clean(city) or None,
+			"pincode": clean(pincode) or None,
+		}
+		first, _space, last = name.partition(" ")
+		values = {
+			"first_name": first,
+			"last_name": last.strip(),
+			"email_id": email or None,
+			"mobile_no": phone or None,
+			"company_name": company or None,
+			"tbo_department": active_department(department),
+			"website": place["website"],
+			"city": place["city"],
+			"tbo_pincode": place["pincode"],
+		}
+		if not contacts.absorb(values, _("Website enquiry: {0}").format(message) if message else None):
+			create_lead(
+				name, email, phone, company, message, department, clean(source) or DEFAULT_SOURCE, place
+			)
 	return {"ok": True}
 
 
@@ -109,7 +134,7 @@ def get_lead_source(source: str) -> str:
 	return lead_source.ensure(DEFAULT_SOURCE)
 
 
-def create_lead(name, email, phone, company, message, department, source) -> None:
+def create_lead(name, email, phone, company, message, department, source, place=None) -> None:
 	first, _space, last = name.partition(" ")
 	lead = frappe.new_doc(LEAD)
 	lead.update(
@@ -121,6 +146,9 @@ def create_lead(name, email, phone, company, message, department, source) -> Non
 			"company_name": company or None,
 			lead_source.field(): get_lead_source(source),
 			"tbo_department": active_department(department),
+			"website": (place or {}).get("website"),
+			"city": (place or {}).get("city"),
+			"tbo_pincode": (place or {}).get("pincode"),
 		}
 	)
 	lead.flags.ownerless = True

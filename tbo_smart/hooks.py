@@ -213,6 +213,7 @@ doc_events = {
 			"tbo_smart.sales.products.validate_lead_product",
 			"tbo_smart.sales.duplicates.skip_import_duplicates",
 			"tbo_smart.sales.duplicates.refuse_taken_numbers",
+			"tbo_smart.sales.contacts.refuse_second_company_lead",
 			"tbo_smart.lead_pipeline.lead_place.validate_place",
 			"tbo_smart.sales.numbers.sync",
 		],

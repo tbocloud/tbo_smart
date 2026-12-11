@@ -13,7 +13,7 @@ import frappe
 from frappe.query_builder.functions import Lower
 
 from tbo_smart import lead_source
-from tbo_smart.sales import duplicates
+from tbo_smart.sales import contacts, duplicates
 from tbo_smart.sales.stages import system_save
 
 # a listing's website that is a profile on someone else's site says nothing about the business
@@ -112,5 +112,9 @@ def import_business(business: dict, run) -> str:
 	lead = frappe.new_doc("Lead")
 	lead.update(lead_values(business, run))
 	lead.flags.unassigned_pool = True
-	system_save(lead, ignore_permissions=True)
+	try:
+		system_save(lead, ignore_permissions=True)
+	except contacts.CompanyLeadExists:
+		# the business has a lead in the department already (sales/contacts.py)
+		return "duplicate"
 	return "created"

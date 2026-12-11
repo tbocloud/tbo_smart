@@ -906,10 +906,9 @@ def delete_sales_records(owners: list[str] | tuple) -> None:
 	"""Delete the deals, leads, notes, calls and tasks of `owners` and commit (some tests commit,
 	e.g. through an email sent at once, so fixtures can outlive the test's rollback)."""
 	owners = list(owners)
-	frappe.db.delete(
-		"TBO Lead Number",
-		{"parent": ("in", frappe.get_all("Lead", filters={"lead_owner": ("in", owners)}, pluck="name"))},
-	)
+	leads = frappe.get_all("Lead", filters={"lead_owner": ("in", owners)}, pluck="name")
+	for child in ("TBO Lead Number", "TBO Lead Contact"):
+		frappe.db.delete(child, {"parent": ("in", leads)})
 	for doctype, owner_field in (
 		("Opportunity", "opportunity_owner"),
 		("Lead", "lead_owner"),

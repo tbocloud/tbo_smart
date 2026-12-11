@@ -45,7 +45,16 @@ from tbo_smart.outreach import replies, whatsapp
 from tbo_smart.prospecting import runs as prospect_runs
 from tbo_smart.prospecting import signals as prospect_signals
 from tbo_smart.query import aggregate
-from tbo_smart.sales import departments, duplicates, erpnext_installed, handover, numbers, products, stale
+from tbo_smart.sales import (
+	contacts,
+	departments,
+	duplicates,
+	erpnext_installed,
+	handover,
+	numbers,
+	products,
+	stale,
+)
 from tbo_smart.sales import merge as lead_merge
 from tbo_smart.sales.activities import (
 	OPEN,
@@ -103,6 +112,9 @@ LEAD_FIELDS = {
 	"industry": "industry",
 	"state": "state",
 	"district": "tbo_district",
+	"address": "tbo_address",
+	"city": "city",
+	"pincode": "tbo_pincode",
 	"org_size": "no_of_employees",
 	"segment": "tbo_segment",
 	"lead_owner": "lead_owner",
@@ -159,6 +171,9 @@ LEAD_DETAIL_FIELDS = [
 	"industry",
 	"state",
 	"tbo_district",
+	"tbo_address as address",
+	"city",
+	"tbo_pincode as pincode",
 	"no_of_employees",
 	"tbo_segment",
 	"tbo_department",
@@ -925,6 +940,7 @@ def lead_payload(name: str) -> dict:
 	lead.can_call = can_call()
 	lead.numbers = numbers.numbers_of(name)
 	lead.can_remove_numbers = numbers.can_remove()
+	lead.contacts = contacts.contacts_of(name)
 	lead.can_merge = lead_merge.can_merge(lead.tbo_department)
 	lead.can_hand_over = bool(lead.can_write and handover.can_hand_over(lead))
 	lead.handed_over_by_name = (
@@ -1514,6 +1530,44 @@ def find_duplicate_leads(
 	read comes back without its email and number."""
 	with acting_as(acting_user):
 		return duplicates.for_reader(duplicates.find_duplicates(email, phone, company, exclude))
+
+
+@frappe.whitelist()
+def find_company_leads(
+	company: str | None = None,
+	department: str | None = None,
+	city: str | None = None,
+	pincode: str | None = None,
+	website: str | None = None,
+	exclude: str | None = None,
+	acting_user: str | None = None,
+) -> list[dict]:
+	"""The leads of the same company in `department`, the open one first (duplicates.company_leads):
+	the same name (case-insensitive, exact) and the same city and pincode or the same website.
+	The hub asks this before a new lead is made, as a second lead of the company is refused
+	(sales.contacts): the person is added to the first one as a contact instead. Like
+	find_duplicate_leads it searches every lead; one the acting user may not read comes back
+	without its email and number."""
+	with acting_as(acting_user):
+		return duplicates.for_reader(
+			duplicates.company_leads(company, department, city, pincode, website, exclude)
+		)
+
+
+@frappe.whitelist(methods=["POST"])
+def add_lead_contact(
+	lead: str,
+	contact_name: str,
+	designation: str | None = None,
+	email_id: str | None = None,
+	mobile_no: str | None = None,
+	acting_user: str | None = None,
+) -> dict:
+	"""Add a person to `lead` as a contact instead of making a second lead for their company
+	(sales.contacts): their mobile becomes one of the lead's numbers and its owner is told.
+	{lead, contacts, can_read}."""
+	with acting_as(acting_user):
+		return contacts.add_contact(lead, contact_name, designation, email_id, mobile_no)
 
 
 @frappe.whitelist()
