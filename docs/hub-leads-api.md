@@ -202,7 +202,7 @@ today) or **custom** (`from_date` and `to_date`, at most two years).
 Overview = {period, from_date, to_date, scope ("own" | "team" | "all"), people: [{user, full_name}],
   stale_days, currency,
   totals: {new, contacted, meetings, mom_pending, quotations_sent, won, won_value, lost, stale,
-    overdue, hot, open, open_value, win_rate, conversion_rate},
+    overdue, hot, open, open_value, positive, follow_up_required, win_rate, conversion_rate},
   pipeline: [{stage, type, color, count, value}],       every stage, in pipeline order, now
   funnel: [{step: created | contacted | meeting | proposal | won, count, rate}],
   lost_reasons: [{reason, count}],
@@ -222,6 +222,7 @@ Overview = {period, from_date, to_date, scope ("own" | "team" | "all"), people: 
 | `stale` | open leads with no touch for `lead_stale_days` (21), counted from creation when never touched |
 | `overdue` | open follow-ups (ToDos) on open leads past their day, now |
 | `hot` | open leads that are Hot or Positive / Interested, now |
+| `positive` / `follow_up_required` | leads that entered Positive / Interested / Follow-up Required in the period (stage log), each once, wherever they are now; the hub's Sales targets count them |
 | `open`, `open_value`, `pipeline` | leads in each stage now and their latest quotations' total (`tbo_is_latest`) |
 | `funnel` | of the leads created in the period, how many reached Contacted, a meeting held (First Meeting Completed or later), Proposal Sent, Closed – Won (from the stage log; a skipped stage counts as passed) |
 | `win_rate`, `conversion_rate` | won of won + lost; created in the period and won now |
@@ -229,7 +230,7 @@ Overview = {period, from_date, to_date, scope ("own" | "team" | "all"), people: 
 **Every number opens its leads:** `list_leads(metric=…)` with the same `period` (or dates) and
 `owner` keeps exactly the leads behind a figure (dates without a `period` are a custom
 range; neither is this month): `new`, `contacted`, `meetings`, `quotations`,
-`won`, `lost`, `stale`, `overdue`, `hot`, `intake` (leads taken in the period, §2.4.1), and
+`won`, `lost`, `stale`, `overdue`, `hot`, `positive`, `follow_up_required`, `intake` (leads taken in the period, §2.4.1), and
 `open` (open leads now, for the "open" counts
 by owner, segment and source). Stages, owners, segments and sources open with the plain
 filters (`stage`, `owner`, `segment`, `source`). A metric combines with the view and the
