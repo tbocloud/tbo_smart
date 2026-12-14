@@ -228,14 +228,18 @@ def integration_role() -> str:
 	return setting("hub_integration_role") or HUB_ROLE
 
 
-def hub_user_problem(user: str) -> str | None:
-	"""Why `user` may not be acted for (not an enabled System User with a sales role, or an
-	integration user), or None when they are a person the hub may name."""
+def hub_user_problem(user: str, allowed_roles: set | None = None) -> str | None:
+	"""Why `user` may not be acted for (not an enabled System User with a sales role, or with
+	one of `allowed_roles` when given, or an integration user), or None when they are a person
+	the hub may name."""
 	row = frappe.db.get_value("User", user, ["name", "enabled", "user_type"], as_dict=True)
 	if not row or not row.enabled or row.user_type != "System User":
 		return _("{0} is not an enabled user here.").format(user)
 	roles = set(frappe.get_roles(row.name))
-	if not roles & (CRM_ROLES | {MANAGEMENT_ROLE}):
+	if allowed_roles is not None:
+		if not roles & allowed_roles:
+			return _("{0} has none of the roles this needs here.").format(user)
+	elif not roles & (CRM_ROLES | {MANAGEMENT_ROLE}):
 		return _("{0} has no sales role here.").format(user)
 	if integration_role() in roles:
 		# a call must be a person's, never the integration user's own wider view
@@ -243,9 +247,10 @@ def hub_user_problem(user: str) -> str | None:
 	return None
 
 
-def resolve_acting_user(acting_user: str | None) -> str:
-	"""The user the call runs as. The integration user must name a hub user; anyone else acts as
-	themselves (naming yourself is allowed)."""
+def resolve_acting_user(acting_user: str | None, allowed_roles: set | None = None) -> str:
+	"""The user the call runs as. The integration user must name a hub user (one with a sales
+	role, or with one of `allowed_roles` when given); anyone else acts as themselves (naming
+	yourself is allowed)."""
 	caller = frappe.session.user
 	acting_user = (acting_user or "").strip()
 	is_integration = integration_role() in frappe.get_roles(caller)
@@ -257,18 +262,19 @@ def resolve_acting_user(acting_user: str | None) -> str:
 		return caller
 	if not acting_user:
 		frappe.throw(_("Name the hub user this call is for (acting_user)."), frappe.PermissionError)
-	if problem := hub_user_problem(acting_user):
+	if problem := hub_user_problem(acting_user, allowed_roles):
 		frappe.throw(problem, frappe.PermissionError)
 	return frappe.db.get_value("User", acting_user, "name")
 
 
 @contextmanager
-def acting_as(acting_user: str | None):
-	"""Run the block as the acting user, then give the session back to the caller."""
+def acting_as(acting_user: str | None, allowed_roles: set | None = None):
+	"""Run the block as the acting user, then give the session back to the caller.
+	`allowed_roles` lets the hub act for people outside sales (the HR and Finance reports)."""
 	if not erpnext_installed():
 		frappe.throw(_("Leads need ERPNext on this site."))
 	caller = frappe.session.user
-	user = resolve_acting_user(acting_user)
+	user = resolve_acting_user(acting_user, allowed_roles)
 	if user == caller:
 		yield user
 		return

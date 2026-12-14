@@ -1,0 +1,123 @@
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, get_first_day, get_last_day, getdate
+
+from tbo_smart.api import hub_reports as hub
+from tbo_smart.test_utils import (
+	make_approved_leave_record,
+	make_attendance,
+	make_hub_proposal_record,
+	make_leave_type,
+	make_quotation,
+	make_salary_slip_record,
+	make_staff,
+	make_user,
+)
+
+HUB = "reports.integration@tbosmart.test"
+HR_MANAGER = "reports.hrmanager@tbosmart.test"
+HR_USER = "reports.hruser@tbosmart.test"
+WORKER = "reports.worker@tbosmart.test"
+SELLER = "reports.seller@tbosmart.test"
+ADMIN = "reports.admin@tbosmart.test"
+HUB_PROJECT = "PROJ-REPORTS-TEST"
+
+
+class TestHubReports(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		make_user(HUB, ["System Manager", "Hub Integration"])
+		make_user(ADMIN, ["System Manager"])
+		make_staff(HR_MANAGER, ["HR Manager"])
+		make_staff(HR_USER, ["HR User"])
+		make_staff(SELLER, ["Sales User"])
+		cls.worker = make_staff(WORKER)
+		cls.start = get_first_day(getdate())
+		cls.end = get_last_day(getdate())
+		cls.leave_type = make_leave_type()
+		make_approved_leave_record(
+			cls.worker,
+			cls.leave_type,
+			cls.start,
+			add_days(cls.start, 1),
+			2,
+			description="Family function",
+		)
+		make_attendance(cls.worker, str(add_days(cls.start, 2)))
+		make_attendance(cls.worker, str(add_days(cls.start, 3)), "Absent")
+		make_salary_slip_record(cls.worker, str(cls.start), net_pay=30000)
+		cls.quotation = make_quotation(rate=50000).name
+		make_hub_proposal_record(HUB_PROJECT, cls.quotation)
+		frappe.db.commit()  # nosemgrep
+
+	def setUp(self):
+		frappe.set_user(HUB)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def hr(self, acting_user: str) -> dict:
+		return hub.get_hr_data(
+			str(self.start), str(self.end), [WORKER], [HUB_PROJECT], acting_user=acting_user
+		)
+
+	def test_an_hr_manager_gets_the_month_with_salaries_and_reasons(self):
+		data = self.hr(HR_MANAGER)
+		self.assertEqual(data["access"], {"leave_reasons": True, "salaries": True})
+		self.assertEqual([row["employee"] for row in data["employees"]], [self.worker])
+		self.assertEqual(data["employees"][0]["user"], WORKER)
+		leave = data["leaves"][0]
+		self.assertEqual((leave["user"], leave["days"]), (WORKER, 2))
+		self.assertEqual(leave["reason"], "Family function")
+		days = data["attendance"][self.worker]
+		self.assertEqual((days["present"], days["absent"]), (1, 1))
+		self.assertEqual(data["salaries"], {WORKER: 30000})
+		project = data["projects"][HUB_PROJECT]
+		self.assertEqual((project["quotation"], project["amount"]), (self.quotation, 50000))
+		self.assertEqual(project["billing_type"], "Fixed")
+		self.assertTrue(0 < data["working_days"] <= 31)
+		self.assertEqual(frappe.session.user, HUB)
+
+	def test_an_hr_user_sees_reasons_but_no_salaries(self):
+		data = self.hr(HR_USER)
+		self.assertEqual(data["access"], {"leave_reasons": True, "salaries": False})
+		self.assertIsNone(data["salaries"])
+		self.assertEqual(data["leaves"][0]["reason"], "Family function")
+
+	def test_a_salesperson_gets_no_hr_data(self):
+		with self.assertRaises(frappe.PermissionError):
+			self.hr(SELLER)
+
+	def test_a_period_backwards_is_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			hub.get_hr_data(str(self.end), str(self.start), acting_user=HR_MANAGER)
+
+	def test_a_leave_running_past_the_month_counts_its_days_inside(self):
+		leave = frappe._dict(
+			from_date=add_days(self.end, -1),
+			to_date=add_days(self.end, 3),
+			total_leave_days=5,
+			half_day=0,
+			half_day_date=None,
+		)
+		self.assertEqual(hub.days_inside(leave, self.start, self.end), 2)
+
+	def test_a_system_manager_gets_the_finance_month(self):
+		data = hub.get_finance_report(str(self.start), str(self.end), acting_user=ADMIN)
+		self.assertTrue(data["company"])
+		self.assertTrue(data["access"]["salaries"])
+		for key in ("collected", "outstanding", "payroll", "net_cash_flow", "closing_balance"):
+			self.assertIn(key, data["summary"])
+		self.assertEqual(
+			data["summary"]["payroll"], sum(row["gross"] for row in data["payroll"]["by_department"])
+		)
+		self.assertIsInstance(data["payroll"]["rows"], list)
+		self.assertEqual(
+			set(data["cash_flow"]), {"inflow", "outflow", "net", "opening", "closing", "by_account"}
+		)
+
+	def test_hr_alone_gets_no_finance_report(self):
+		with self.assertRaises(frappe.PermissionError):
+			hub.get_finance_report(str(self.start), str(self.end), acting_user=HR_USER)
