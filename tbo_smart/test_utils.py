@@ -441,6 +441,51 @@ def make_salary_slip_record(employee: str, start_date: str, net_pay: float = 100
 	return slip.name
 
 
+def make_approved_leave_record(
+	employee: str, leave_type: str, from_date: str, to_date: str, days: float, **fields
+) -> str:
+	"""A submitted, Approved Leave Application written straight to the DB (no allocation or
+	approver checks); `fields` such as half_day, half_day_date or description go onto it.
+
+	Only for report tests: it skips Leave Application validation on purpose."""
+	application = frappe.new_doc("Leave Application")
+	application.update(
+		{
+			"employee": employee,
+			"employee_name": frappe.db.get_value("Employee", employee, "employee_name"),
+			"company": erpnext.get_default_company(),
+			"leave_type": leave_type,
+			"from_date": from_date,
+			"to_date": to_date,
+			"total_leave_days": days,
+			"posting_date": from_date,
+			"status": "Approved",
+			"docstatus": 1,
+			**fields,
+		}
+	)
+	application.set_new_name()
+	application.db_insert()
+	return application.name
+
+
+def make_hub_proposal_record(hub_project: str, quotation: str, status: str = "Accepted") -> str:
+	"""A TBO Proposal for `quotation` that a hub project points at, written straight to the DB
+	(its lead and content are not needed by the hub reports)."""
+	proposal = frappe.new_doc("TBO Proposal")
+	proposal.update(
+		{
+			"title": f"Proposal for {hub_project}",
+			"status": status,
+			"quotation": quotation,
+			"hub_project": hub_project,
+		}
+	)
+	proposal.set_new_name()
+	proposal.db_insert()
+	return proposal.name
+
+
 def make_lead(owner: str, first_name: str = "Test Lead", **fields) -> str:
 	"""An ERPNext Lead owned by `owner`, inserted as Administrator; `fields` are Lead fields
 	(company_name, email_id, mobile_no, source, tbo_stage, …). It is inserted as it was

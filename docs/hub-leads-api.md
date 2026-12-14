@@ -1202,6 +1202,79 @@ role). Every method takes `acting_user` and goes through the TBO Smart app's own
 - **`get_expense_receipt(name)`** (GET): the claim's receipt (its first attached file) as an
   attachment, to anyone who may read the claim; none is 404.
 
+### 2.36 HR monthly report (`tbo_smart.api.hub_reports.get_hr_data`)
+
+The hub's HR monthly report builds tasks, timesheets and its leave mirror itself and asks here
+for what HRMS keeps. The acting user may be an HR Manager, HR User or System Manager without a
+sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (403).
+
+- **`get_hr_data(from_date, to_date, users?, hub_projects?)`** (GET; `users` and `hub_projects`
+  are JSON lists; at most a year): `{currency, access, working_days, employees, leaves,
+  leave_balances, attendance, salaries, projects}`.
+  - `access`: `{leave_reasons, salaries}`; leave reasons go to HR Manager / HR User / System
+    Manager, salaries to HR Manager / System Manager only.
+  - `working_days`: the days of the period less the default company's holiday list's holidays.
+  - `employees`: active Employees (only those whose `user_id` is in `users`, when given):
+    `{user, employee, employee_name, department, designation, date_of_joining}`.
+  - `leaves`: approved, submitted Leave Applications overlapping the period: `{user, employee,
+    leave_type, from_date, to_date, days, half_day, reason}`; `days` are the days inside the
+    period (HRMS's `total_leave_days` when the leave lies wholly inside, else the calendar days
+    of the overlap, a half day 0.5); `reason` is null without `access.leave_reasons`.
+  - `leave_balances`: `{employee: {leave_type: days left on to_date}}` (HRMS
+    `get_leave_balance_on`) for every allocation running on `to_date`.
+  - `attendance`: `{employee: {present, absent, half_day, on_leave, work_from_home}}` from
+    submitted Attendance in the period.
+  - `salaries`: `{user: monthly gross}`: the latest submitted Salary Slip ending by `to_date`,
+    else the base of the latest Salary Structure Assignment from by then; null without
+    `access.salaries`.
+  - `projects`: `{hub project: {amount, currency, billing_type, proposal, quotation,
+    customer}}` for the TBO Proposals whose `hub_project` is in `hub_projects` (the accepted
+    one first, else the newest): its quotation's grand total; `billing_type` is `Monthly` when
+    a quotation line's UOM names a month, else `Fixed`.
+
+  Without HRMS the HR parts are empty (`{}` / `[]`), never an error.
+
+### 2.37 Finance monthly report (`tbo_smart.api.hub_reports.get_finance_report`)
+
+- **`get_finance_report(from_date, to_date)`** (GET; at most a year): the default company's
+  period in its currency (amounts are company-currency values), for finance users
+  (`is_finance_user`: the finance roles in TBO Smart Settings, with "Let finance roles read
+  deals" on) and System Managers; anyone else 403.
+
+```
+{currency, company,
+ access: {salaries},   # HR Manager / System Manager / Accounts Manager
+ summary: {quotation_value, quotations, invoiced, invoices, advances, collected, outstanding,
+   expected_collections, expenses, payroll, payables, opening_balance, closing_balance,
+   net_cash_flow},
+ receivables: [{customer, invoiced, collected, outstanding,
+   buckets: {not_due, 0_30, 31_60, 61_90, 90_plus}, oldest_due}],
+ forecast: [{customer, invoice, due_date, amount}],
+ quotations: [{name, customer, date, grand_total, status}],
+ invoices: [{name, customer, posting_date, due_date, grand_total, outstanding_amount, status}],
+ payroll: {by_department: [{department, employees, gross, net}],
+   rows: [{employee, employee_name, department, designation, gross, net}] or null},
+ expenses: {by_category: [{category, amount, budget}], claims, purchase_invoices},
+ payables: [{supplier, invoice, due_date, outstanding}],
+ cash_flow: {inflow, outflow, net, opening, closing, by_account: [{account, opening, closing}]}}
+```
+
+- Quotations and Sales Invoices are the submitted ones dated in the period (returns left out).
+- `collected` is the customers' submitted Payment Entries (Receive) in the period; `advances`
+  their unallocated part.
+- `outstanding`, `receivables[].outstanding` and its `buckets` are the unpaid invoices posted
+  by `to_date` (the Receivables page's loader), aged by due date against `to_date` with the
+  Receivables page's buckets; `forecast` is those due by the end of the month after `to_date`,
+  and `expected_collections` their sum.
+- `payroll` is the submitted Salary Slips ending in the period; `rows` is null without
+  `access.salaries`.
+- `expenses` are approved Expense Claims by claim type and non-stock Purchase Invoice lines by
+  expense account, dated in the period; `budget` is a twelfth of the submitted company Budget
+  for that account (a claim type's default account) in the period's fiscal year, else null.
+- `payables` are unpaid submitted Purchase Invoices posted by `to_date`.
+- `cash_flow` reads the GL of the company's Bank and Cash accounts: `opening` before
+  `from_date`, `inflow` (debits) and `outflow` (credits) in the period, `closing` after.
+
 ## 3. Links back to the hub
 
 Teams messages, emails and the morning digest link to the lead page when TBO Smart Settings →
@@ -1270,10 +1343,18 @@ their approver sees it with its receipt, opens the receipt and approves it; a re
 reason; only PDFs and pictures up to 10 MB; a claim without a receipt serves none; someone
 without a sales role isn't acted for.
 
+`tbo_smart/tests/test_hub_reports.py`: an HR Manager gets the month's employees, leave (with its
+reason), attendance, salaries and project quotations; an HR User the reasons but no salaries; a
+salesperson nothing; a period backwards is refused; a leave running past the month counts only
+its days inside; a System Manager gets the Finance month; HR alone does not.
+
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
 
+- **v1.39 (2026-12-14):** the HR and Finance monthly reports (§2.36 `get_hr_data`, §2.37
+  `get_finance_report`, `tbo_smart.api.hub_reports`); `acting_as` takes `allowed_roles`, so the
+  hub may act for HR and finance people without a sales role for these two.
 - **v1.38 (2026-11-27):** Closed – Won only once the proposal was sent: `set_stage` refuses it
   before, and the lead carries `won_refused`.
 - **v1.37 (2026-11-24):** `get_overview` and `get_lead_analysis` take `source` and `department`

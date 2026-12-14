@@ -1,0 +1,685 @@
+"""The HR and Finance monthly reports' ERP figures for the TBO Support hub (docs/hub-leads-api.md
+§2.36 and §2.37).
+
+The hub builds both reports itself (tasks, timesheets and leave mirrors are its own) and asks
+here only for what lives in ERPNext and HRMS: employees, leave, attendance, salaries and the
+projects' quotations for HR; invoices, payments, expenses, payroll and bank and cash balances
+for Finance. Each method runs as the acting user (hub_leads.acting_as) and is refused unless
+that person holds an HR or a finance role here; salaries and leave reasons are only sent to the
+roles that may read them. Every query is bounded to the period, and a site without HRMS answers
+with empty HR parts rather than an error.
+"""
+
+from collections import defaultdict
+
+import erpnext
+import frappe
+from frappe import _
+from frappe.query_builder.functions import Sum
+from frappe.utils import add_months, date_diff, flt, get_last_day, getdate
+
+from tbo_smart.api.finance.receivables import BUCKETS, bucket_for, load_invoices
+from tbo_smart.api.hub_leads import acting_as
+from tbo_smart.api.mobile.capabilities import HR_APPROVER_ROLES
+from tbo_smart.finance import get_crm_roles
+from tbo_smart.finance.access import is_finance_user
+
+HR_ROLES = HR_APPROVER_ROLES | {"System Manager"}
+SALARY_ROLES = {"HR Manager", "System Manager"}
+FINANCE_SALARY_ROLES = {"HR Manager", "System Manager", "Accounts Manager"}
+ATTENDANCE_KEYS = {
+	"Present": "present",
+	"Absent": "absent",
+	"Half Day": "half_day",
+	"On Leave": "on_leave",
+	"Work From Home": "work_from_home",
+}
+CASH_ACCOUNT_TYPES = ("Bank", "Cash")
+MAX_ROWS = 2000
+
+
+# ---------- HR (§2.36) ----------
+
+
+@frappe.whitelist()
+def get_hr_data(
+	from_date: str,
+	to_date: str,
+	users: list | str | None = None,
+	hub_projects: list | str | None = None,
+	acting_user: str | None = None,
+) -> dict:
+	"""{currency, access, working_days, employees, leaves, leave_balances, attendance, salaries,
+	projects} for the period, for HR Managers, HR Users and System Managers."""
+	with acting_as(acting_user, HR_ROLES) as user:
+		roles = set(frappe.get_roles(user))
+		if not roles & HR_ROLES:
+			frappe.throw(_("The HR report is for HR and System Managers."), frappe.PermissionError)
+		start, end = period(from_date, to_date)
+		company = erpnext.get_default_company()
+		access = {"leave_reasons": bool(roles & HR_ROLES), "salaries": bool(roles & SALARY_ROLES)}
+		employees = active_employees(parse_list(users))
+		names = [row["employee"] for row in employees]
+		user_of = {row["employee"]: row["user"] for row in employees}
+		return {
+			"currency": erpnext.get_company_currency(company) if company else None,
+			"access": access,
+			"working_days": working_days(company, start, end),
+			"employees": employees,
+			"leaves": leaves(names, user_of, start, end, access["leave_reasons"]),
+			"leave_balances": leave_balances(names, end),
+			"attendance": attendance(names, start, end),
+			"salaries": salaries(names, user_of, end) if access["salaries"] else None,
+			"projects": projects(parse_list(hub_projects)),
+		}
+
+
+def period(from_date: str, to_date: str) -> tuple:
+	start, end = getdate(from_date), getdate(to_date)
+	if end < start:
+		frappe.throw(_("The period ends before it starts."), frappe.ValidationError)
+	if date_diff(end, start) > 366:
+		frappe.throw(_("Ask for at most a year."), frappe.ValidationError)
+	return start, end
+
+
+def parse_list(value) -> list | None:
+	if value in (None, ""):
+		return None
+	value = frappe.parse_json(value) if isinstance(value, str) else value
+	return [item for item in value if item] if isinstance(value, list | tuple) else None
+
+
+def has(doctype: str) -> bool:
+	"""HRMS (and with it Leave Application, Attendance, Salary Slip, ...) may not be installed."""
+	return bool(frappe.db.exists("DocType", doctype))
+
+
+def active_employees(users: list | None) -> list[dict]:
+	Employee = frappe.qb.DocType("Employee")
+	query = (
+		frappe.qb.from_(Employee)
+		.select(
+			Employee.user_id.as_("user"),
+			Employee.name.as_("employee"),
+			Employee.employee_name,
+			Employee.department,
+			Employee.designation,
+			Employee.date_of_joining,
+		)
+		.where(Employee.status == "Active")
+		.orderby(Employee.employee_name)
+	)
+	if users is not None:
+		query = query.where(Employee.user_id.isin(users or [""]))
+	return query.run(as_dict=True)
+
+
+def working_days(company: str | None, start, end) -> int:
+	days = date_diff(end, start) + 1
+	holiday_list = company and frappe.db.get_value("Company", company, "default_holiday_list")
+	if not holiday_list:
+		return days
+	holidays = frappe.db.count("Holiday", {"parent": holiday_list, "holiday_date": ("between", [start, end])})
+	return max(days - holidays, 0)
+
+
+def leaves(names: list, user_of: dict, start, end, with_reasons: bool) -> list[dict]:
+	if not names or not has("Leave Application"):
+		return []
+	Leave = frappe.qb.DocType("Leave Application")
+	rows = (
+		frappe.qb.from_(Leave)
+		.select(
+			Leave.employee,
+			Leave.leave_type,
+			Leave.from_date,
+			Leave.to_date,
+			Leave.half_day,
+			Leave.half_day_date,
+			Leave.total_leave_days,
+			Leave.description,
+		)
+		.where(
+			(Leave.docstatus == 1)
+			& (Leave.status == "Approved")
+			& Leave.employee.isin(names)
+			& (Leave.from_date <= end)
+			& (Leave.to_date >= start)
+		)
+		.orderby(Leave.from_date)
+	).run(as_dict=True)
+	return [
+		{
+			"user": user_of.get(row.employee),
+			"employee": row.employee,
+			"leave_type": row.leave_type,
+			"from_date": row.from_date,
+			"to_date": row.to_date,
+			"days": days_inside(row, start, end),
+			"half_day": bool(row.half_day),
+			"reason": row.description if with_reasons else None,
+		}
+		for row in rows
+	]
+
+
+def days_inside(leave, start, end) -> float:
+	"""The leave's days inside the period: HRMS's own count when it lies wholly inside (it
+	leaves out holidays), else the calendar days of the overlap; a half day counts 0.5."""
+	if leave.from_date >= start and leave.to_date <= end:
+		return flt(leave.total_leave_days)
+	days = date_diff(min(leave.to_date, end), max(leave.from_date, start)) + 1
+	half_day = leave.half_day_date or (leave.from_date if leave.from_date == leave.to_date else None)
+	if leave.half_day and half_day and start <= getdate(half_day) <= end:
+		days -= 0.5
+	return days
+
+
+def leave_balances(names: list, on_date) -> dict:
+	"""{employee: {leave_type: days left on `on_date`}} for every allocation running then."""
+	if not names or not has("Leave Allocation"):
+		return {}
+	from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
+
+	pairs = frappe.get_all(
+		"Leave Allocation",
+		filters={
+			"docstatus": 1,
+			"employee": ("in", names),
+			"from_date": ("<=", on_date),
+			"to_date": (">=", on_date),
+		},
+		fields=["employee", "leave_type"],
+		distinct=True,
+	)
+	balances = defaultdict(dict)
+	for pair in pairs:
+		balances[pair.employee][pair.leave_type] = flt(
+			get_leave_balance_on(pair.employee, pair.leave_type, on_date)
+		)
+	return dict(balances)
+
+
+def attendance(names: list, start, end) -> dict:
+	if not names or not has("Attendance"):
+		return {}
+	Attendance = frappe.qb.DocType("Attendance")
+	counts = {}
+	for row in (
+		frappe.qb.from_(Attendance)
+		.select(Attendance.employee, Attendance.status)
+		.where(
+			(Attendance.docstatus == 1)
+			& Attendance.employee.isin(names)
+			& Attendance.attendance_date[start:end]
+		)
+	).run(as_dict=True):
+		days = counts.setdefault(row.employee, dict.fromkeys(ATTENDANCE_KEYS.values(), 0))
+		if key := ATTENDANCE_KEYS.get(row.status):
+			days[key] += 1
+	return counts
+
+
+def salaries(names: list, user_of: dict, end) -> dict:
+	"""{user: monthly gross}: the latest submitted Salary Slip ending by `end`, else the base of
+	the Salary Structure Assignment in force then."""
+	if not names:
+		return {}
+	gross = {}
+	if has("Salary Structure Assignment"):
+		for row in frappe.get_all(
+			"Salary Structure Assignment",
+			filters={"docstatus": 1, "employee": ("in", names), "from_date": ("<=", end)},
+			fields=["employee", "base"],
+			order_by="from_date asc",
+		):
+			gross[row.employee] = flt(row.base)
+	if has("Salary Slip"):
+		for row in frappe.get_all(
+			"Salary Slip",
+			filters={"docstatus": 1, "employee": ("in", names), "end_date": ("<=", end)},
+			fields=["employee", "gross_pay"],
+			order_by="end_date asc",
+		):
+			gross[row.employee] = flt(row.gross_pay)
+	return {user_of[employee]: amount for employee, amount in gross.items() if user_of.get(employee)}
+
+
+def projects(hub_projects: list | None) -> dict:
+	"""{hub project: its proposal's quotation}: the accepted proposal first, else the newest."""
+	if not hub_projects:
+		return {}
+	proposals = {}
+	for row in frappe.get_all(
+		"TBO Proposal",
+		filters={"hub_project": ("in", hub_projects), "quotation": ("is", "set")},
+		fields=["name", "hub_project", "quotation", "status"],
+		order_by="modified asc",
+	):
+		current = proposals.get(row.hub_project)
+		if not current or current.status != "Accepted" or row.status == "Accepted":
+			proposals[row.hub_project] = row
+	if not proposals:
+		return {}
+	quotations = {
+		row.name: row
+		for row in frappe.get_all(
+			"Quotation",
+			filters={"name": ("in", [row.quotation for row in proposals.values()])},
+			fields=["name", "grand_total", "currency", "party_name"],
+		)
+	}
+	monthly = {
+		row.parent
+		for row in frappe.get_all(
+			"Quotation Item",
+			filters={"parent": ("in", list(quotations)), "uom": ("like", "%month%")},
+			fields=["parent"],
+		)
+	}
+	result = {}
+	for hub_project, proposal in proposals.items():
+		quotation = quotations.get(proposal.quotation)
+		if not quotation:
+			continue
+		result[hub_project] = {
+			"amount": flt(quotation.grand_total),
+			"currency": quotation.currency,
+			"billing_type": "Monthly" if quotation.name in monthly else "Fixed",
+			"proposal": proposal.name,
+			"quotation": quotation.name,
+			"customer": quotation.party_name,
+		}
+	return result
+
+
+# ---------- Finance (§2.37) ----------
+
+
+@frappe.whitelist()
+def get_finance_report(from_date: str, to_date: str, acting_user: str | None = None) -> dict:
+	"""The default company's month in money, in its currency, for finance users and System
+	Managers: summary, receivables, forecast, quotations, invoices, payroll, expenses, payables
+	and cash_flow."""
+	with acting_as(acting_user, set(get_crm_roles()) | {"System Manager"}) as user:
+		roles = set(frappe.get_roles(user))
+		if not (is_finance_user(user) or "System Manager" in roles):
+			frappe.throw(_("The Finance report is for finance users."), frappe.PermissionError)
+		start, end = period(from_date, to_date)
+		company = erpnext.get_default_company()
+		if not company:
+			frappe.throw(_("Set a default company first."), frappe.ValidationError)
+		return FinanceMonth(company, start, end, bool(roles & FINANCE_SALARY_ROLES)).report()
+
+
+class FinanceMonth:
+	def __init__(self, company: str, start, end, see_salaries: bool):
+		self.company, self.start, self.end = company, start, end
+		self.see_salaries = see_salaries
+
+	def report(self) -> dict:
+		quotations = self.quotations()
+		invoices = self.invoices()
+		received = self.received()
+		open_invoices = self.open_invoices()
+		forecast = self.forecast(open_invoices)
+		payroll = self.payroll()
+		expenses = self.expenses()
+		payables = self.payables()
+		cash_flow = self.cash_flow()
+		return {
+			"currency": erpnext.get_company_currency(self.company),
+			"company": self.company,
+			"access": {"salaries": self.see_salaries},
+			"summary": {
+				"quotation_value": sum(row["grand_total"] for row in quotations),
+				"quotations": len(quotations),
+				"invoiced": sum(row["grand_total"] for row in invoices),
+				"invoices": len(invoices),
+				"advances": sum(row.advance for row in received),
+				"collected": sum(row.amount for row in received),
+				"outstanding": sum(flt(row.outstanding_amount) for row in open_invoices),
+				"expected_collections": sum(row["amount"] for row in forecast),
+				"expenses": sum(row["amount"] for row in expenses["by_category"]),
+				"payroll": sum(row["gross"] for row in payroll["by_department"]),
+				"payables": sum(row["outstanding"] for row in payables),
+				"opening_balance": cash_flow["opening"],
+				"closing_balance": cash_flow["closing"],
+				"net_cash_flow": cash_flow["net"],
+			},
+			"receivables": self.receivables(invoices, received, open_invoices),
+			"forecast": forecast,
+			"quotations": quotations,
+			"invoices": invoices,
+			"payroll": payroll,
+			"expenses": expenses,
+			"payables": payables,
+			"cash_flow": cash_flow,
+		}
+
+	def quotations(self) -> list[dict]:
+		Quotation = frappe.qb.DocType("Quotation")
+		return (
+			frappe.qb.from_(Quotation)
+			.select(
+				Quotation.name,
+				Quotation.party_name.as_("customer"),
+				Quotation.transaction_date.as_("date"),
+				Quotation.base_grand_total.as_("grand_total"),
+				Quotation.status,
+			)
+			.where(
+				(Quotation.docstatus == 1)
+				& (Quotation.company == self.company)
+				& Quotation.transaction_date[self.start : self.end]
+			)
+			.orderby(Quotation.transaction_date)
+			.limit(MAX_ROWS)
+		).run(as_dict=True)
+
+	def invoices(self) -> list[dict]:
+		Invoice = frappe.qb.DocType("Sales Invoice")
+		return (
+			frappe.qb.from_(Invoice)
+			.select(
+				Invoice.name,
+				Invoice.customer,
+				Invoice.posting_date,
+				Invoice.due_date,
+				Invoice.base_grand_total.as_("grand_total"),
+				Invoice.outstanding_amount,
+				Invoice.status,
+			)
+			.where(
+				(Invoice.docstatus == 1)
+				& (Invoice.is_return == 0)
+				& (Invoice.company == self.company)
+				& Invoice.posting_date[self.start : self.end]
+			)
+			.orderby(Invoice.posting_date)
+			.limit(MAX_ROWS)
+		).run(as_dict=True)
+
+	def received(self) -> list:
+		"""Customers' payments received in the period: amount and its unallocated (advance) part."""
+		Payment = frappe.qb.DocType("Payment Entry")
+		return (
+			frappe.qb.from_(Payment)
+			.select(
+				Payment.party.as_("customer"),
+				Payment.base_received_amount.as_("amount"),
+				(Payment.unallocated_amount * Payment.source_exchange_rate).as_("advance"),
+			)
+			.where(
+				(Payment.docstatus == 1)
+				& (Payment.payment_type == "Receive")
+				& (Payment.party_type == "Customer")
+				& (Payment.company == self.company)
+				& Payment.posting_date[self.start : self.end]
+			)
+		).run(as_dict=True)
+
+	def open_invoices(self) -> list:
+		"""Unpaid invoices posted by the period's end (the Receivables page's own loader)."""
+		return [
+			row
+			for row in load_invoices(None, self.company, None, None, None)
+			if getdate(row.posting_date) <= self.end
+		]
+
+	def receivables(self, invoices: list, received: list, open_invoices: list) -> list[dict]:
+		customers = defaultdict(
+			lambda: {
+				"invoiced": 0.0,
+				"collected": 0.0,
+				"outstanding": 0.0,
+				"buckets": {key: 0.0 for key, _limit in BUCKETS},
+				"oldest_due": None,
+			}
+		)
+		for row in invoices:
+			customers[row["customer"]]["invoiced"] += flt(row["grand_total"])
+		for row in received:
+			customers[row.customer]["collected"] += flt(row.amount)
+		for row in open_invoices:
+			customer = customers[row.customer]
+			amount = flt(row.outstanding_amount)
+			customer["outstanding"] += amount
+			due = getdate(row.due_date or row.posting_date)
+			customer["buckets"][bucket_for(date_diff(self.end, due))] += amount
+			if amount and (not customer["oldest_due"] or due < customer["oldest_due"]):
+				customer["oldest_due"] = due
+		return sorted(
+			({"customer": name, **values} for name, values in customers.items()),
+			key=lambda row: -row["outstanding"],
+		)
+
+	def forecast(self, open_invoices: list) -> list[dict]:
+		"""Unpaid invoices due by the end of the month after the period."""
+		horizon = get_last_day(add_months(self.end, 1))
+		return [
+			{
+				"customer": row.customer,
+				"invoice": row.name,
+				"due_date": row.due_date,
+				"amount": flt(row.outstanding_amount),
+			}
+			for row in open_invoices
+			if row.due_date and getdate(row.due_date) <= horizon
+		]
+
+	def payroll(self) -> dict:
+		if not has("Salary Slip"):
+			return {"by_department": [], "rows": [] if self.see_salaries else None}
+		Slip = frappe.qb.DocType("Salary Slip")
+		slips = (
+			frappe.qb.from_(Slip)
+			.select(
+				Slip.employee,
+				Slip.employee_name,
+				Slip.department,
+				Slip.designation,
+				Slip.base_gross_pay.as_("gross"),
+				Slip.base_net_pay.as_("net"),
+			)
+			.where(
+				(Slip.docstatus == 1) & (Slip.company == self.company) & Slip.end_date[self.start : self.end]
+			)
+			.orderby(Slip.employee_name)
+		).run(as_dict=True)
+		departments = defaultdict(lambda: {"employees": set(), "gross": 0.0, "net": 0.0})
+		for slip in slips:
+			department = departments[slip.department or ""]
+			department["employees"].add(slip.employee)
+			department["gross"] += flt(slip.gross)
+			department["net"] += flt(slip.net)
+		return {
+			"by_department": [
+				{
+					"department": name or None,
+					"employees": len(values["employees"]),
+					"gross": values["gross"],
+					"net": values["net"],
+				}
+				for name, values in sorted(departments.items())
+			],
+			"rows": [
+				{
+					"employee": slip.employee,
+					"employee_name": slip.employee_name,
+					"department": slip.department,
+					"designation": slip.designation,
+					"gross": flt(slip.gross),
+					"net": flt(slip.net),
+				}
+				for slip in slips
+			]
+			if self.see_salaries
+			else None,
+		}
+
+	def expenses(self) -> dict:
+		"""Approved Expense Claims by claim type and non-stock Purchase Invoice lines by expense
+		account, with a twelfth of the year's Budget for the account where there is one."""
+		amounts, accounts = defaultdict(float), {}
+		claims = set()
+		if has("Expense Claim"):
+			Claim = frappe.qb.DocType("Expense Claim")
+			Detail = frappe.qb.DocType("Expense Claim Detail")
+			for row in (
+				frappe.qb.from_(Detail)
+				.join(Claim)
+				.on(Detail.parent == Claim.name)
+				.select(
+					Claim.name,
+					Detail.expense_type,
+					Detail.default_account,
+					Detail.sanctioned_amount,
+				)
+				.where(
+					(Claim.docstatus == 1)
+					& (Claim.approval_status == "Approved")
+					& (Claim.company == self.company)
+					& Claim.posting_date[self.start : self.end]
+				)
+			).run(as_dict=True):
+				claims.add(row.name)
+				amounts[row.expense_type] += flt(row.sanctioned_amount)
+				accounts.setdefault(row.expense_type, row.default_account)
+		Invoice = frappe.qb.DocType("Purchase Invoice")
+		Line = frappe.qb.DocType("Purchase Invoice Item")
+		Item = frappe.qb.DocType("Item")
+		lines = (
+			frappe.qb.from_(Line)
+			.join(Invoice)
+			.on(Line.parent == Invoice.name)
+			.left_join(Item)
+			.on(Line.item_code == Item.name)
+			.select(Invoice.name, Line.expense_account, Line.base_net_amount)
+			.where(
+				(Invoice.docstatus == 1)
+				& (Invoice.is_return == 0)
+				& (Invoice.company == self.company)
+				& Invoice.posting_date[self.start : self.end]
+				& ((Item.is_stock_item == 0) | Item.name.isnull())
+			)
+		).run(as_dict=True)
+		for row in lines:
+			amounts[row.expense_account] += flt(row.base_net_amount)
+			accounts.setdefault(row.expense_account, row.expense_account)
+		budgets = self.monthly_budgets()
+		return {
+			"by_category": sorted(
+				(
+					{"category": category, "amount": amount, "budget": budgets.get(accounts.get(category))}
+					for category, amount in amounts.items()
+				),
+				key=lambda row: -row["amount"],
+			),
+			"claims": len(claims),
+			"purchase_invoices": len({row.name for row in lines}),
+		}
+
+	def monthly_budgets(self) -> dict:
+		"""{account: a twelfth of its submitted company Budget for the fiscal year of the period}."""
+		fiscal_year = frappe.db.get_value(
+			"Fiscal Year",
+			{"year_start_date": ("<=", self.start), "year_end_date": (">=", self.start)},
+			"name",
+		)
+		if not fiscal_year:
+			return {}
+		Budget = frappe.qb.DocType("Budget")
+		Account = frappe.qb.DocType("Budget Account")
+		return {
+			row.account: flt(row.amount) / 12
+			for row in (
+				frappe.qb.from_(Account)
+				.join(Budget)
+				.on(Account.parent == Budget.name)
+				.select(Account.account, Sum(Account.budget_amount).as_("amount"))
+				.where(
+					(Budget.docstatus == 1)
+					& (Budget.company == self.company)
+					& (Budget.fiscal_year == fiscal_year)
+				)
+				.groupby(Account.account)
+			).run(as_dict=True)
+		}
+
+	def payables(self) -> list[dict]:
+		Invoice = frappe.qb.DocType("Purchase Invoice")
+		return [
+			{
+				"supplier": row.supplier,
+				"invoice": row.name,
+				"due_date": row.due_date,
+				"outstanding": flt(row.outstanding),
+			}
+			for row in (
+				frappe.qb.from_(Invoice)
+				.select(
+					Invoice.supplier,
+					Invoice.name,
+					Invoice.due_date,
+					(Invoice.outstanding_amount * Invoice.conversion_rate).as_("outstanding"),
+				)
+				.where(
+					(Invoice.docstatus == 1)
+					& (Invoice.company == self.company)
+					& (Invoice.outstanding_amount > 0)
+					& (Invoice.posting_date <= self.end)
+				)
+				.orderby(Invoice.due_date)
+				.limit(MAX_ROWS)
+			).run(as_dict=True)
+		]
+
+	def cash_flow(self) -> dict:
+		"""Money in and out of the company's Bank and Cash accounts, from the GL."""
+		accounts = frappe.get_all(
+			"Account",
+			filters={
+				"company": self.company,
+				"account_type": ("in", CASH_ACCOUNT_TYPES),
+				"is_group": 0,
+			},
+			pluck="name",
+		)
+		empty = {"inflow": 0.0, "outflow": 0.0, "net": 0.0, "opening": 0.0, "closing": 0.0}
+		if not accounts:
+			return {**empty, "by_account": []}
+		Entry = frappe.qb.DocType("GL Entry")
+		base = (
+			frappe.qb.from_(Entry)
+			.where((Entry.is_cancelled == 0) & (Entry.company == self.company) & Entry.account.isin(accounts))
+			.groupby(Entry.account)
+		)
+		opening = {
+			row.account: flt(row.balance)
+			for row in base.select(Entry.account, Sum(Entry.debit - Entry.credit).as_("balance"))
+			.where(Entry.posting_date < self.start)
+			.run(as_dict=True)
+		}
+		moved = {
+			row.account: row
+			for row in base.select(
+				Entry.account, Sum(Entry.debit).as_("inflow"), Sum(Entry.credit).as_("outflow")
+			)
+			.where(Entry.posting_date[self.start : self.end])
+			.run(as_dict=True)
+		}
+		by_account = []
+		totals = dict(empty)
+		for account in sorted(accounts):
+			row = moved.get(account) or frappe._dict(inflow=0, outflow=0)
+			start_balance = opening.get(account, 0.0)
+			end_balance = start_balance + flt(row.inflow) - flt(row.outflow)
+			totals["inflow"] += flt(row.inflow)
+			totals["outflow"] += flt(row.outflow)
+			totals["opening"] += start_balance
+			totals["closing"] += end_balance
+			by_account.append({"account": account, "opening": start_balance, "closing": end_balance})
+		totals["net"] = totals["inflow"] - totals["outflow"]
+		return {**totals, "by_account": by_account}
