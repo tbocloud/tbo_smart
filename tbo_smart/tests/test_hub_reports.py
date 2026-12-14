@@ -8,6 +8,7 @@ from tbo_smart.test_utils import (
 	make_attendance,
 	make_hub_proposal_record,
 	make_leave_type,
+	make_proposal_invoice,
 	make_quotation,
 	make_salary_slip_record,
 	make_staff,
@@ -19,6 +20,7 @@ HR_MANAGER = "reports.hrmanager@tbosmart.test"
 HR_USER = "reports.hruser@tbosmart.test"
 WORKER = "reports.worker@tbosmart.test"
 SELLER = "reports.seller@tbosmart.test"
+PROJECTS_HEAD = "reports.projects@tbosmart.test"
 ADMIN = "reports.admin@tbosmart.test"
 HUB_PROJECT = "PROJ-REPORTS-TEST"
 
@@ -33,6 +35,7 @@ class TestHubReports(FrappeTestCase):
 		make_staff(HR_MANAGER, ["HR Manager"])
 		make_staff(HR_USER, ["HR User"])
 		make_staff(SELLER, ["Sales User"])
+		make_staff(PROJECTS_HEAD, ["Projects Manager"])
 		cls.worker = make_staff(WORKER)
 		cls.start = get_first_day(getdate())
 		cls.end = get_last_day(getdate())
@@ -49,7 +52,8 @@ class TestHubReports(FrappeTestCase):
 		make_attendance(cls.worker, str(add_days(cls.start, 3)), "Absent")
 		make_salary_slip_record(cls.worker, str(cls.start), net_pay=30000)
 		cls.quotation = make_quotation(rate=50000).name
-		make_hub_proposal_record(HUB_PROJECT, cls.quotation)
+		cls.proposal = make_hub_proposal_record(HUB_PROJECT, cls.quotation)
+		cls.overdue_invoice = make_proposal_invoice(cls.proposal, rate=20000, due_in=-5).name
 		frappe.db.commit()  # nosemgrep
 
 	def setUp(self):
@@ -121,3 +125,18 @@ class TestHubReports(FrappeTestCase):
 	def test_hr_alone_gets_no_finance_report(self):
 		with self.assertRaises(frappe.PermissionError):
 			hub.get_finance_report(str(self.start), str(self.end), acting_user=HR_USER)
+
+	def test_a_projects_manager_gets_each_projects_payments(self):
+		data = hub.get_project_finance([HUB_PROJECT], acting_user=PROJECTS_HEAD)
+		project = data["projects"][HUB_PROJECT]
+		self.assertEqual((project["amount"], project["quotation"]), (50000, self.quotation))
+		self.assertEqual(project["invoiced"], 20000)
+		self.assertEqual((project["outstanding"], project["overdue"]), (20000, 20000))
+		self.assertEqual(project["received"], 0)
+		self.assertEqual([row["name"] for row in project["invoices"]], [self.overdue_invoice])
+		self.assertEqual(project["next_due"], str(add_days(getdate(), -5)))
+		self.assertEqual(frappe.session.user, HUB)
+
+	def test_a_salesperson_gets_no_project_payments(self):
+		with self.assertRaises(frappe.PermissionError):
+			hub.get_project_finance([HUB_PROJECT], acting_user=SELLER)

@@ -486,6 +486,28 @@ def make_hub_proposal_record(hub_project: str, quotation: str, status: str = "Ac
 	return proposal.name
 
 
+def make_proposal_invoice(proposal: str, rate: float = 1000, due_in: int = 0):
+	"""A submitted Sales Invoice to the quotation test customer that carries `proposal`
+	(tbo_proposal), due `due_in` days from today (negative: already overdue). Returns the
+	Document."""
+	customer = frappe.db.get_value("Customer", {"customer_name": QUOTATION_TEST_CUSTOMER}, "name")
+	invoice = frappe.get_doc(
+		{
+			"doctype": "Sales Invoice",
+			"customer": customer or make_customer(QUOTATION_TEST_CUSTOMER),
+			"company": erpnext.get_default_company(),
+			"set_posting_time": 1,
+			"posting_date": add_days(nowdate(), min(due_in, 0)),
+			"due_date": add_days(nowdate(), due_in),
+			"tbo_proposal": proposal,
+			"items": [{"item_code": make_quotation_item(), "qty": 1, "rate": rate}],
+		}
+	)
+	invoice.insert(ignore_permissions=True)
+	invoice.submit()
+	return invoice
+
+
 def make_lead(owner: str, first_name: str = "Test Lead", **fields) -> str:
 	"""An ERPNext Lead owned by `owner`, inserted as Administrator; `fields` are Lead fields
 	(company_name, email_id, mobile_no, source, tbo_stage, …). It is inserted as it was
