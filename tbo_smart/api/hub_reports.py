@@ -1,5 +1,5 @@
-"""The HR and Finance monthly reports' ERP figures for the TBO Support hub (docs/hub-leads-api.md
-§2.36 and §2.37).
+"""The HR, Finance and Project Head reports' ERP figures for the TBO Support hub
+(docs/hub-leads-api.md §2.36, §2.37 and §2.38).
 
 The hub builds both reports itself (tasks, timesheets and leave mirrors are its own) and asks
 here only for what lives in ERPNext and HRMS: employees, leave, attendance, salaries and the
@@ -27,6 +27,8 @@ from tbo_smart.finance.access import is_finance_user
 HR_ROLES = HR_APPROVER_ROLES | {"System Manager"}
 SALARY_ROLES = {"HR Manager", "System Manager"}
 FINANCE_SALARY_ROLES = {"HR Manager", "System Manager", "Accounts Manager"}
+# who may read a project's invoices besides finance users (the hub's Project Head report)
+PROJECT_ROLES = {"Projects Manager", "System Manager"}
 ATTENDANCE_KEYS = {
 	"Present": "present",
 	"Absent": "absent",
@@ -291,6 +293,94 @@ def projects(hub_projects: list | None) -> dict:
 			"quotation": quotation.name,
 			"customer": quotation.party_name,
 		}
+	return result
+
+
+# ---------- Project payments (§2.38) ----------
+
+
+@frappe.whitelist()
+def get_project_finance(hub_projects: list | str | None = None, acting_user: str | None = None) -> dict:
+	"""{currency, projects: {hub project: amount, billing_type, quotation, customer, invoiced,
+	received, outstanding, overdue, next_due, invoices}} for the hub's Project Head report, for
+	finance users, Projects Managers and System Managers."""
+	with acting_as(acting_user, set(get_crm_roles()) | PROJECT_ROLES) as user:
+		roles = set(frappe.get_roles(user))
+		if not (is_finance_user(user) or roles & PROJECT_ROLES):
+			frappe.throw(
+				_("Project payments are for finance users and Projects Managers."), frappe.PermissionError
+			)
+		names = parse_list(hub_projects) or []
+		company = erpnext.get_default_company()
+		return {
+			"currency": frappe.get_cached_value("Company", company, "default_currency") if company else None,
+			"projects": project_payments(names),
+		}
+
+
+def project_payments(hub_projects: list) -> dict:
+	"""Each hub project's quotation amount (projects()) and its invoices: those carrying one of
+	the project's proposals (Sales Invoice.tbo_proposal, which ERPNext's mapper copies from the
+	quotation). Returns are left out; amounts are in the company currency."""
+	if not hub_projects:
+		return {}
+	result = {
+		name: {**values, "invoiced": 0.0, "received": 0.0, "outstanding": 0.0, "overdue": 0.0}
+		for name, values in projects(hub_projects).items()
+	}
+	if not frappe.get_meta("Sales Invoice").has_field("tbo_proposal"):
+		return result
+	project_of = {
+		row.name: row.hub_project
+		for row in frappe.get_all(
+			"TBO Proposal", filters={"hub_project": ("in", hub_projects)}, fields=["name", "hub_project"]
+		)
+	}
+	if not project_of:
+		return result
+	Invoice = frappe.qb.DocType("Sales Invoice")
+	rows = (
+		frappe.qb.from_(Invoice)
+		.select(
+			Invoice.name,
+			Invoice.tbo_proposal,
+			Invoice.posting_date,
+			Invoice.due_date,
+			Invoice.base_grand_total.as_("grand_total"),
+			(Invoice.outstanding_amount * Invoice.conversion_rate).as_("outstanding_amount"),
+			Invoice.status,
+		)
+		.where(
+			(Invoice.docstatus == 1) & (Invoice.is_return == 0) & Invoice.tbo_proposal.isin(list(project_of))
+		)
+		.orderby(Invoice.posting_date)
+		.limit(MAX_ROWS)
+	).run(as_dict=True)
+	today = getdate()
+	for row in rows:
+		hub_project = project_of[row.tbo_proposal]
+		entry = result.setdefault(
+			hub_project, {"invoiced": 0.0, "received": 0.0, "outstanding": 0.0, "overdue": 0.0}
+		)
+		total, owed = flt(row.grand_total, 2), flt(row.outstanding_amount, 2)
+		due = getdate(row.due_date) if row.due_date else None
+		entry["invoiced"] += total
+		entry["received"] += total - owed
+		entry["outstanding"] += owed
+		if owed > 0 and due and due < today:
+			entry["overdue"] += owed
+		if owed > 0 and due and (not entry.get("next_due") or due < getdate(entry["next_due"])):
+			entry["next_due"] = str(due)
+		entry.setdefault("invoices", []).append(
+			{
+				"name": row.name,
+				"posting_date": str(row.posting_date),
+				"due_date": str(due) if due else None,
+				"grand_total": total,
+				"outstanding_amount": owed,
+				"status": row.status,
+			}
+		)
 	return result
 
 
