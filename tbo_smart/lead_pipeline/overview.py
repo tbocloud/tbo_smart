@@ -32,6 +32,7 @@ from tbo_smart.lead_pipeline.statuses import (
 	CLOSED_WON,
 	CONTACTED,
 	FIRST_MEETING,
+	FOLLOW_UP_REQUIRED,
 	NOT_RESPONDING,
 	OPEN_STATUSES,
 	POSITIVE,
@@ -59,7 +60,11 @@ METRICS = (
 	"overdue",
 	"hot",
 	"open",
+	"positive",
+	"follow_up_required",
 )
+# the metrics that count the leads entering one stage in the range (its stage log)
+STAGE_METRICS = {"positive": POSITIVE, "follow_up_required": FOLLOW_UP_REQUIRED}
 # what AI runs leads read in the open leads (docs/smart-leads.md §11): {metric: criterion builder}
 AI_METRICS = {
 	"high_intent": lambda Lead: Lead.tbo_ai_intent == "High",
@@ -139,6 +144,8 @@ class LeadOverview(PipelineDashboard):
 				"hot": self.high_potential()["count"],
 				"open": sum(row["count"] for row in open_stages),
 				"open_value": flt(sum(row["value"] for row in open_stages), 2),
+				"positive": len(self.entered_stage(POSITIVE)),
+				"follow_up_required": len(self.entered_stage(FOLLOW_UP_REQUIRED)),
 				"win_rate": percent(len(won), len(won) + len(lost)),
 				"conversion_rate": percent(self.cohort_won(), len(new)),
 			},
@@ -178,6 +185,8 @@ class LeadOverview(PipelineDashboard):
 			return self.overdue_leads()
 		if metric == "open":
 			return self.open_leads()
+		if metric in STAGE_METRICS:
+			return self.entered_stage(STAGE_METRICS[metric])
 		return self.hot_leads()
 
 	# ---------- leads ----------
@@ -423,6 +432,24 @@ class LeadOverview(PipelineDashboard):
 			.run(pluck=True)
 		)
 		return sent
+
+	def entered_stage(self, stage: str) -> list[str]:
+		"""The leads that entered `stage` in the range (their stage log), each once, wherever they
+		are now: the Sales targets' Positive / Interested and Follow-up Required counts."""
+		Log, Lead = frappe.qb.DocType("TBO Stage Change"), self.Lead
+		return (
+			frappe.qb.from_(Log)
+			.join(Lead)
+			.on(Lead.name == Log.parent)
+			.select(Log.parent)
+			.distinct()
+			.where(
+				(Log.parenttype == "Lead")
+				& (Log.stage == stage)
+				& self.in_range(Log.changed_on)
+				& self.lead_criterion()
+			)
+		).run(pluck=True)
 
 	def quotation_leads(self) -> list[str]:
 		return list(self.sent_leads())

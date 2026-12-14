@@ -11,6 +11,7 @@ from tbo_smart.lead_pipeline.statuses import (
 	CLOSED_LOST,
 	CLOSED_WON,
 	CONTACTED,
+	FOLLOW_UP_REQUIRED,
 	POSITIVE,
 	PROPOSAL_SENT,
 	STATUS_NAMES,
@@ -33,6 +34,7 @@ from tbo_smart.test_utils import (
 	move_meeting,
 	set_lead_values,
 	set_smart_lead_settings,
+	set_stage_log_time,
 )
 
 HUB = "ov.integration@tbosmart.test"
@@ -218,6 +220,25 @@ class TestLeadOverview(FrappeTestCase):
 		self.assertEqual(
 			[row["name"] for row in hub.list_leads(temperature="Hot", acting_user=BDE)["rows"]], [self.hot]
 		)
+
+	def test_leads_entering_positive_or_follow_up_required(self):
+		# counted on entering the stage in the period, even once moved on
+		chased = make_lead(BDE, "Chased")
+		change_lead_stage(chased, FOLLOW_UP_REQUIRED)
+		change_lead_stage(chased, CONTACTED)
+		# entered Positive / Interested before the month: not counted this month
+		earlier = make_lead(BDE, "Earlier")
+		change_lead_stage(earlier, POSITIVE)
+		set_stage_log_time(earlier, 2, add_days(now_datetime(), -40))
+		# another owner's lead
+		change_lead_stage(self.theirs, POSITIVE)
+
+		totals = hub.get_overview(acting_user=BDE)["totals"]
+		self.assertEqual((totals["positive"], totals["follow_up_required"]), (1, 1))
+		rows = hub.list_leads(metric="positive", page_length=100, acting_user=BDE)["rows"]
+		self.assertEqual({row["name"] for row in rows}, {self.hot})
+		rows = hub.list_leads(metric="follow_up_required", page_length=100, acting_user=BDE)["rows"]
+		self.assertEqual({row["name"] for row in rows}, {chased})
 
 	def test_sales_activity_for_the_scoreboard(self):
 		# the hub's integration user asks for everyone, with nobody acting
