@@ -297,6 +297,20 @@ def projects(hub_projects: list | None) -> dict:
 # ---------- Finance (§2.37) ----------
 
 
+def with_names(rows: list, doctype: str, key: str, name_key: str) -> None:
+	"""Sets `name_key` on each row to its party's name (Customer.customer_name or
+	Supplier.supplier_name), else the ID itself (a quotation to a Lead, a deleted party)."""
+	ids = list({row[key] for row in rows if row.get(key)})
+	field = "customer_name" if doctype == "Customer" else "supplier_name"
+	names = (
+		dict(frappe.get_all(doctype, filters={"name": ("in", ids)}, fields=["name", field], as_list=True))
+		if ids
+		else {}
+	)
+	for row in rows:
+		row[name_key] = names.get(row.get(key)) or row.get(key)
+
+
 @frappe.whitelist()
 def get_finance_report(from_date: str, to_date: str, acting_user: str | None = None) -> dict:
 	"""The default company's month in money, in its currency, for finance users and System
@@ -328,6 +342,10 @@ class FinanceMonth:
 		expenses = self.expenses()
 		payables = self.payables()
 		cash_flow = self.cash_flow()
+		receivables = self.receivables(invoices, received, open_invoices)
+		# the hub shows names, not IDs like C25024: each row carries its party's name
+		with_names(receivables + forecast + quotations + invoices, "Customer", "customer", "customer_name")
+		with_names(payables, "Supplier", "supplier", "supplier_name")
 		return {
 			"currency": erpnext.get_company_currency(self.company),
 			"company": self.company,
@@ -348,7 +366,7 @@ class FinanceMonth:
 				"closing_balance": cash_flow["closing"],
 				"net_cash_flow": cash_flow["net"],
 			},
-			"receivables": self.receivables(invoices, received, open_invoices),
+			"receivables": receivables,
 			"forecast": forecast,
 			"quotations": quotations,
 			"invoices": invoices,
