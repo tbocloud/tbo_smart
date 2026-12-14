@@ -1247,19 +1247,22 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
  summary: {quotation_value, quotations, invoiced, invoices, advances, collected, outstanding,
    expected_collections, expenses, payroll, payables, opening_balance, closing_balance,
    net_cash_flow},
- receivables: [{customer, invoiced, collected, outstanding,
+ receivables: [{customer, customer_name, invoiced, collected, outstanding,
    buckets: {not_due, 0_30, 31_60, 61_90, 90_plus}, oldest_due}],
- forecast: [{customer, invoice, due_date, amount}],
- quotations: [{name, customer, date, grand_total, status}],
- invoices: [{name, customer, posting_date, due_date, grand_total, outstanding_amount, status}],
+ forecast: [{customer, customer_name, invoice, due_date, amount}],
+ quotations: [{name, customer, customer_name, date, grand_total, status}],
+ invoices: [{name, customer, customer_name, posting_date, due_date, grand_total, outstanding_amount,
+   status}],
  payroll: {by_department: [{department, employees, gross, net}],
    rows: [{employee, employee_name, department, designation, gross, net}] or null},
  expenses: {by_category: [{category, amount, budget}], claims, purchase_invoices},
- payables: [{supplier, invoice, due_date, outstanding}],
+ payables: [{supplier, supplier_name, invoice, due_date, outstanding}],
  cash_flow: {inflow, outflow, net, opening, closing, by_account: [{account, opening, closing}]}}
 ```
 
 - Quotations and Sales Invoices are the submitted ones dated in the period (returns left out).
+- `customer` is the Customer ID (e.g. C25024) and `customer_name` its name; `supplier_name`
+  likewise. A party the site can't name (a quotation to a Lead) gets its ID as its name.
 - `collected` is the customers' submitted Payment Entries (Receive) in the period; `advances`
   their unallocated part.
 - `outstanding`, `receivables[].outstanding` and its `buckets` are the unpaid invoices posted
@@ -1376,7 +1379,8 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 - **v1.40 (2026-12-14):** the Project Head report's payments (§2.38 `get_project_finance`):
   each hub project's amount, invoices, received, outstanding, overdue and next due date.
-
+- **v1.39.1 (2026-12-14):** §2.37's rows carry `customer_name` (receivables, forecast,
+  quotations, invoices) and `supplier_name` (payables), so the hub shows names, not IDs.
 - **v1.39 (2026-12-14):** the HR and Finance monthly reports (§2.36 `get_hr_data`, §2.37
   `get_finance_report`, `tbo_smart.api.hub_reports`); `acting_as` takes `allowed_roles`, so the
   hub may act for HR and finance people without a sales role for these two.

@@ -122,6 +122,18 @@ class TestHubReports(FrappeTestCase):
 			set(data["cash_flow"]), {"inflow", "outflow", "net", "opening", "closing", "by_account"}
 		)
 
+	def test_finance_rows_carry_the_clients_name(self):
+		customer = frappe.db.get_value("Quotation", self.quotation, "party_name")
+		rows = [{"customer": customer}, {"customer": "CRM-LEAD-NOT-A-CUSTOMER"}, {"customer": None}]
+		hub.with_names(rows, "Customer", "customer", "customer_name")
+		self.assertEqual(rows[0]["customer_name"], frappe.db.get_value("Customer", customer, "customer_name"))
+		# a party the site can't name keeps its ID
+		self.assertEqual(rows[1]["customer_name"], "CRM-LEAD-NOT-A-CUSTOMER")
+		self.assertIsNone(rows[2]["customer_name"])
+		data = hub.get_finance_report(str(self.start), str(self.end), acting_user=ADMIN)
+		for row in data["receivables"] + data["invoices"]:
+			self.assertIn("customer_name", row)
+
 	def test_hr_alone_gets_no_finance_report(self):
 		with self.assertRaises(frappe.PermissionError):
 			hub.get_finance_report(str(self.start), str(self.end), acting_user=HR_USER)
