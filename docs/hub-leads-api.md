@@ -1275,6 +1275,28 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
 - `cash_flow` reads the GL of the company's Bank and Cash accounts: `opening` before
   `from_date`, `inflow` (debits) and `outflow` (credits) in the period, `closing` after.
 
+### 2.38 Project payments (`tbo_smart.api.hub_reports.get_project_finance`)
+
+- **`get_project_finance(hub_projects)`** (GET; `hub_projects` a JSON list of hub Project
+  names): each project's amount and payments, for the hub's Project Head report. For finance
+  users (as §2.37), Projects Managers and System Managers; anyone else 403.
+
+```
+{currency,   # the default company's
+ projects: {<hub project>: {amount, currency, billing_type, proposal, quotation, customer,
+   invoiced, received, outstanding, overdue, next_due,
+   invoices: [{name, posting_date, due_date, grand_total, outstanding_amount, status}]}}}
+```
+
+- `amount`, `billing_type`, `quotation` and `customer` are §2.36's project figures (the accepted
+  proposal's quotation, else the newest). A project with invoices but no quotation still
+  answers, without them.
+- `invoices` are the submitted Sales Invoices (returns left out) whose `tbo_proposal` is one
+  of the project's proposals (TBO Proposal.hub_project), in company currency. `received` is
+  what is paid on them (`grand_total − outstanding_amount`), `overdue` what is still owed
+  past its due date, `next_due` the earliest due date still owed. A project the site knows
+  nothing about is left out.
+
 ## 3. Links back to the hub
 
 Teams messages, emails and the morning digest link to the lead page when TBO Smart Settings →
@@ -1351,6 +1373,9 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.40 (2026-12-14):** the Project Head report's payments (§2.38 `get_project_finance`):
+  each hub project's amount, invoices, received, outstanding, overdue and next due date.
 
 - **v1.39 (2026-12-14):** the HR and Finance monthly reports (§2.36 `get_hr_data`, §2.37
   `get_finance_report`, `tbo_smart.api.hub_reports`); `acting_as` takes `allowed_roles`, so the
