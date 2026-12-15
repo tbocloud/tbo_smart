@@ -681,20 +681,24 @@ def get_overview(
 	owner: str | None = None,
 	source: str | None = None,
 	department: str | None = None,
+	stages_on: str | None = None,
 	acting_user: str | None = None,
 ) -> dict:
 	"""The Leads overview for the acting user's sales scope: totals, the pipeline by stage with
 	its value, the funnel, lost reasons, hot leads, and figures by owner, segment and source.
 	`period`: week, month, quarter or custom (with `from_date` and `to_date`; dates alone are
 	custom too). `source` and `department` count only the leads of that lead source and lead
-	department, the AI's counts too."""
+	department, the AI's counts too. `stages_on` (a date) counts the pipeline and the open leads
+	as they stood at the end of that day, from the stage log, said back as `stages_on`."""
 	with acting_as(acting_user):
 		period = resolve_period(period, from_date, to_date)
 		board, allowed = overview_board(
 			period, from_date, to_date, owner, source=source, department=department
 		)
+		board.stages_on = getdate(stages_on) if stages_on else None
 		result = board.build_overview()
 		result["period"] = period
+		result["stages_on"] = board.stages_on
 		result["scope"] = (
 			"all" if allowed is None else ("own" if allowed == [frappe.session.user] else "team")
 		)

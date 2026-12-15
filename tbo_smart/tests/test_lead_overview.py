@@ -12,6 +12,7 @@ from tbo_smart.lead_pipeline.statuses import (
 	CLOSED_WON,
 	CONTACTED,
 	FOLLOW_UP_REQUIRED,
+	NEW_LEAD,
 	POSITIVE,
 	PROPOSAL_SENT,
 	STATUS_NAMES,
@@ -179,6 +180,31 @@ class TestLeadOverview(FrappeTestCase):
 		self.assertEqual((sources[SOURCE]["new"], sources[SOURCE]["won"]), (2, 1))
 		[owner] = result["by_owner"]
 		self.assertEqual((owner["user"], owner["new"], owner["won"], owner["meetings_held"]), (BDE, 4, 1, 1))
+
+	def test_stages_as_they_stood_at_the_end_of_a_day(self):
+		long_ago = add_days(now_datetime(), -40)
+		# came in long ago, moved to Contacted long ago, on to Proposal Sent and won today
+		for idx in (1, 2):
+			set_stage_log_time(self.won, idx, long_ago)
+		# came in long ago, lost today
+		set_stage_log_time(self.lost, 1, long_ago)
+		# a lead from before the stage log: counted at its stage now
+		legacy = make_lead(BDE, "Legacy")
+		change_lead_stage(legacy, POSITIVE)
+		age_lead(legacy, 40)
+		frappe.db.delete("TBO Stage Change", {"parent": legacy, "parenttype": "Lead"})
+		day = add_days(nowdate(), -10)
+
+		result = hub.get_overview(stages_on=day, acting_user=BDE)
+		counts = {row["stage"]: row["count"] for row in result["pipeline"] if row["count"]}
+		# the stale and revived leads came in 40 days ago; the rest of today's leads didn't exist
+		self.assertEqual(counts, {NEW_LEAD: 3, CONTACTED: 1, POSITIVE: 1})
+		self.assertEqual(result["totals"]["open"], 5)
+		self.assertEqual(result["stages_on"], getdate(day))
+		# without it, the stages now
+		now = hub.get_overview(acting_user=BDE)
+		self.assertIsNone(now["stages_on"])
+		self.assertEqual({row["stage"]: row["count"] for row in now["pipeline"]}[CLOSED_WON], 1)
 
 	def test_the_won_amount_counts_over_the_quotation(self):
 		# the won lead has no quotation, deal or Sales Order: it counts nothing

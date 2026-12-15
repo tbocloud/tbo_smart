@@ -112,6 +112,8 @@ class LeadOverview(PipelineDashboard):
 		super().__init__(from_date, to_date, owners, source=source, department=department)
 		self.stale_cutoff = add_days(getdate(), -stale_days())
 		self.Quotation = frappe.qb.DocType("Quotation")
+		# a day: the stages are counted as the leads stood at its end, not now
+		self.stages_on = None
 
 	# ---------- the whole page ----------
 
@@ -521,25 +523,9 @@ class LeadOverview(PipelineDashboard):
 		return flt(sum(self.won_values(leads).values()), 2)
 
 	def pipeline(self) -> list[dict]:
-		"""Every stage now, in pipeline order: its leads and their latest quotations' value."""
-		Lead, Quotation = self.Lead, self.Quotation
-		latest = (
-			frappe.qb.from_(Quotation)
-			.select(Quotation.tbo_lead, Sum(Quotation.base_grand_total).as_("value"))
-			.where(
-				(Quotation.docstatus != 2) & (Quotation.tbo_is_latest == 1) & Quotation.tbo_lead.isnotnull()
-			)
-			.groupby(Quotation.tbo_lead)
-		)
-		rows = (
-			frappe.qb.from_(Lead)
-			.left_join(latest)
-			.on(latest.tbo_lead == Lead.name)
-			.select(Lead.tbo_stage, Count(Lead.name), Sum(IfNull(latest.value, 0)))
-			.where(self.lead_criterion())
-			.groupby(Lead.tbo_stage)
-		).run()
-		found = {stage: (cint(count), flt(value, 2)) for stage, count, value in rows}
+		"""Every stage now (at the end of `stages_on` when set), in pipeline order: its leads and
+		their latest quotations' value."""
+		found = self.stages_then() if self.stages_on else self.stages_now()
 		return [
 			{
 				"stage": name,
@@ -550,6 +536,72 @@ class LeadOverview(PipelineDashboard):
 			}
 			for name, kind, color in STATUSES
 		]
+
+	def latest_quotations(self):
+		"""{lead, value}: the total of each lead's latest quotations, as a subquery."""
+		Quotation = self.Quotation
+		return (
+			frappe.qb.from_(Quotation)
+			.select(Quotation.tbo_lead, Sum(Quotation.base_grand_total).as_("value"))
+			.where(
+				(Quotation.docstatus != 2) & (Quotation.tbo_is_latest == 1) & Quotation.tbo_lead.isnotnull()
+			)
+			.groupby(Quotation.tbo_lead)
+		)
+
+	def stages_now(self) -> dict[str, tuple[int, float]]:
+		"""{stage: (leads, their latest quotations' value)} where the leads stand now."""
+		Lead, latest = self.Lead, self.latest_quotations()
+		rows = (
+			frappe.qb.from_(Lead)
+			.left_join(latest)
+			.on(latest.tbo_lead == Lead.name)
+			.select(Lead.tbo_stage, Count(Lead.name), Sum(IfNull(latest.value, 0)))
+			.where(self.lead_criterion())
+			.groupby(Lead.tbo_stage)
+		).run()
+		return {stage: (cint(count), flt(value, 2)) for stage, count, value in rows}
+
+	def stages_then(self) -> dict[str, tuple[int, float]]:
+		"""{stage: (leads, their latest quotations' value)} as the leads stood at the end of
+		`stages_on`: each lead's last stage log row by then (the first row is the lead coming in,
+		so a lead whose log starts later did not exist yet). A lead with no log at all counts at
+		its stage now if it was created by then. Owners, and the quotations' value, are today's."""
+		Lead, Log = self.Lead, frappe.qb.DocType("TBO Stage Change")
+		end = add_days(self.stages_on, 1)
+		logs = (
+			frappe.qb.from_(Log)
+			.join(Lead)
+			.on((Log.parent == Lead.name) & (Log.parenttype == "Lead"))
+			.where(self.lead_criterion())
+		)
+		stage_of = {}
+		# oldest first, so each lead keeps its last stage by then
+		for lead, stage in (
+			logs.select(Log.parent, Log.stage)
+			.where(Log.changed_on < end)
+			.orderby(Log.changed_on)
+			.orderby(Log.idx)
+		).run():
+			stage_of[lead] = stage
+		logged = set(logs.select(Log.parent).distinct().run(pluck=True))
+		for lead, stage in (
+			frappe.qb.from_(Lead)
+			.select(Lead.name, Lead.tbo_stage)
+			.where(self.lead_criterion() & (Lead.creation < end))
+		).run():
+			if lead not in logged:
+				stage_of[lead] = stage
+		values = (
+			dict(self.latest_quotations().where(self.Quotation.tbo_lead.isin(list(stage_of))).run())
+			if stage_of
+			else {}
+		)
+		found = {}
+		for lead, stage in stage_of.items():
+			count, value = found.get(stage, (0, 0.0))
+			found[stage] = (count + 1, value + flt(values.get(lead)))
+		return {stage: (count, flt(value, 2)) for stage, (count, value) in found.items()}
 
 	def funnel(self, created: dict) -> list[dict]:
 		"""Of the leads created in the range, how many got as far as each step, from their stage
