@@ -44,7 +44,7 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 | `get_options` | GET | `acting_user` | `{stages: [{name, label, type, color}], sources: [], segments: [], departments: [{name, lead_type, is_active, assignment, stale_after_days, call_batches_enabled, is_head, is_viewer, is_member}], lead_types: [], owners: [{email, full_name}], territories: [], industries: [], org_sizes: [], states: [], kerala_districts: [], districts_by_state: {state: [district]}, can_call}` (§2.12) |
 | `list_leads` | GET | `search?`, `stage?`, `owner?`, `segment?`, `source?`, `temperature?` (Hot / Warm / Cold), `industry?`, `state?`, `district?`, `org_size?` (each a value or a list, §2.14), `last_call_result?` (a value or a list, §2.16), `metric?` with `period?` / `from_date?` / `to_date?` (§2.4), `view` (`all` / `mine` (owned, created or collected through the Lead Bank) / `call_today` / `follow_up` / `called` (called at least once, last called first; `from_date` / `to_date` without a `metric` keep the leads last called in those days), default `all`), `mine?` (any view kept to the leads they own or created), `created_by_me?` (only the leads they created or collected through the Lead Bank, owned by anyone: read only for them), `due?` (with `follow_up`: the leads whose earliest open follow-up is `overdue`, `today`, `tomorrow`, `week` (2 to 7 days on) or `later`; without it `follow_up` is overdue and today), `due_from?` / `due_to?` (with `follow_up` or `mine`; either may be left out: the leads whose earliest open follow-up falls in those days, earliest first; on `follow_up` they take the place of `due`; the end before the start is refused), `start` (0), `page_length` (20, at most 100), `acting_user` | `{rows: [Row], total}` |
 | `get_follow_up_counts` | GET | `owner?`, `mine?`, `acting_user` | `{overdue, today, tomorrow, week, later}`: how many leads the acting user may see have their earliest open follow-up in each, as `list_leads(view="follow_up", due=…)` lists them |
-| `get_overview` | GET | `period` (`week` / `month` / `quarter` / `custom`; default `month`, or `custom` when dates are sent), `from_date?`, `to_date?` (custom), `owner?`, `source?`, `department?` (only the leads of that lead source and lead department, the AI's counts too; said back as `narrowed: {source, department}`, because an older TBO Smart drops arguments it doesn't know), `acting_user` | Overview (§2.4) |
+| `get_overview` | GET | `period` (`week` / `month` / `quarter` / `custom`; default `month`, or `custom` when dates are sent), `from_date?`, `to_date?` (custom), `owner?`, `source?`, `department?` (only the leads of that lead source and lead department, the AI's counts too; said back as `narrowed: {source, department}`, because an older TBO Smart drops arguments it doesn't know), `stages_on?` (a date: `pipeline` and `open` / `open_value` as the leads stood at the end of that day; said back as `stages_on`, null without it), `acting_user` | Overview (§2.4) |
 | `get_lead_intake` | GET | `from_date?`, `to_date?` (default today, at most 62 days), `owner?`, `acting_user` | Intake (§2.4.1) |
 | `get_proposal_money` | GET | `period`, `from_date?`, `to_date?`, `owner?` (as `get_overview`), `acting_user` | Money (§2.8) |
 | `get_sales_activity` | GET | `from_date?`, `to_date?` (default this month), `acting_user?` (§2.5) | `{from_date, to_date, currency, people: [Activity]}` |
@@ -199,7 +199,7 @@ dashboard's own switch (Pipeline dashboard) is not needed: the overview only rea
 today) or **custom** (`from_date` and `to_date`, at most two years).
 
 ```
-Overview = {period, from_date, to_date, scope ("own" | "team" | "all"), people: [{user, full_name}],
+Overview = {period, from_date, to_date, stages_on (null: now), scope ("own" | "team" | "all"), people: [{user, full_name}],
   stale_days, currency,
   totals: {new, contacted, meetings, mom_pending, quotations_sent, won, won_value, lost, stale,
     overdue, hot, open, open_value, positive, follow_up_required, win_rate, conversion_rate},
@@ -223,7 +223,7 @@ Overview = {period, from_date, to_date, scope ("own" | "team" | "all"), people: 
 | `overdue` | open follow-ups (ToDos) on open leads past their day, now |
 | `hot` | open leads that are Hot or Positive / Interested, now |
 | `positive` / `follow_up_required` | leads that entered Positive / Interested / Follow-up Required in the period (stage log), each once, wherever they are now; the hub's Sales targets count them |
-| `open`, `open_value`, `pipeline` | leads in each stage now and their latest quotations' total (`tbo_is_latest`) |
+| `open`, `open_value`, `pipeline` | leads in each stage now and their latest quotations' total (`tbo_is_latest`). With `stages_on`, each lead at the last stage its stage log holds by the end of that day (the log's first row is the lead coming in, so a lead whose log starts later is left out; a lead with no log counts at its stage now if created by then); owners and the quotations' total are today's. The hub's Sales reports ask for a past month's last day (2026-12-15) |
 | `funnel` | of the leads created in the period, how many reached Contacted, a meeting held (First Meeting Completed or later), Proposal Sent, Closed – Won (from the stage log; a skipped stage counts as passed) |
 | `win_rate`, `conversion_rate` | won of won + lost; created in the period and won now |
 
