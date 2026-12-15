@@ -1262,19 +1262,23 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
 
 - Quotations and Sales Invoices are the submitted ones dated in the period (returns left out).
 - `customer` is the Customer ID (e.g. C25024) and `customer_name` its name; `supplier_name`
-  likewise. A party the site can't name (a quotation to a Lead) gets its ID as its name.
+  likewise. A quotation to a Lead carries its own `customer_name` (the lead's organisation or
+  name, as ERPNext sets it); a party the site can't name at all gets its ID.
 - `collected` is the customers' submitted Payment Entries (Receive) in the period; `advances`
   their unallocated part.
-- `outstanding`, `receivables[].outstanding` and its `buckets` are the unpaid invoices posted
-  by `to_date` (the Receivables page's loader), aged by due date against `to_date` with the
-  Receivables page's buckets; `forecast` is those due by the end of the month after `to_date`,
-  and `expected_collections` their sum.
+- `outstanding`, `receivables[].outstanding` and its `buckets` are what was still owed **at
+  `to_date`** on invoices posted by then: the Payment Ledger's entries against each invoice up
+  to that day, in company currency, so a past month shows its own balances and a payment made
+  later doesn't change it. Aged by due date against `to_date` with the Receivables page's
+  buckets. `forecast` is those falling due in the period (`from_date` to `to_date`), and
+  `expected_collections` their sum; invoices overdue from before are in the ageing, not here.
 - `payroll` is the submitted Salary Slips ending in the period; `rows` is null without
   `access.salaries`.
 - `expenses` are approved Expense Claims by claim type and non-stock Purchase Invoice lines by
   expense account, dated in the period; `budget` is a twelfth of the submitted company Budget
   for that account (a claim type's default account) in the period's fiscal year, else null.
-- `payables` are unpaid submitted Purchase Invoices posted by `to_date`.
+- `payables` are submitted Purchase Invoices posted by `to_date` with something still owed on
+  them at `to_date` (the Payment Ledger up to that day, in company currency).
 - `cash_flow` reads the GL of the company's Bank and Cash accounts: `opening` before
   `from_date`, `inflow` (debits) and `outflow` (credits) in the period, `closing` after.
 
