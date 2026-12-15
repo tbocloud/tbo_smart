@@ -140,6 +140,8 @@ after_install = "tbo_smart.install.after_install"
 # 	"ToDo": "custom_app.overrides.CustomToDo"
 # }
 
+override_doctype_class = {"Report": "tbo_smart.overrides.report.TBOReport"}
+
 # Document Events
 # ---------------
 # Hook on document methods and events
