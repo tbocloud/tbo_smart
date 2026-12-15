@@ -1,4 +1,5 @@
 import frappe
+from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, get_first_day, get_last_day, getdate
 
@@ -6,6 +7,7 @@ from tbo_smart.api import hub_reports as hub
 from tbo_smart.test_utils import (
 	make_approved_leave_record,
 	make_attendance,
+	make_company_bank_account,
 	make_hub_proposal_record,
 	make_leave_type,
 	make_proposal_invoice,
@@ -130,9 +132,43 @@ class TestHubReports(FrappeTestCase):
 		# a party the site can't name keeps its ID
 		self.assertEqual(rows[1]["customer_name"], "CRM-LEAD-NOT-A-CUSTOMER")
 		self.assertIsNone(rows[2]["customer_name"])
+		# a quotation to a lead keeps the name it carries (the lead's organisation)
+		lead_row = [{"customer": "LD2611698", "customer_name": "Hilite Business Park"}]
+		hub.with_names(lead_row, "Customer", "customer", "customer_name")
+		self.assertEqual(lead_row[0]["customer_name"], "Hilite Business Park")
 		data = hub.get_finance_report(str(self.start), str(self.end), acting_user=ADMIN)
 		for row in data["receivables"] + data["invoices"]:
 			self.assertIn("customer_name", row)
+
+	def test_a_past_period_shows_what_was_owed_at_its_end(self):
+		frappe.set_user("Administrator")
+		invoice = make_proposal_invoice(self.proposal, rate=7000, due_in=-5)
+		bank = frappe.db.get_value("Bank Account", make_company_bank_account(), "account")
+		payment = get_payment_entry("Sales Invoice", invoice.name, bank_account=bank)
+		payment.reference_no = frappe.generate_hash(length=8)
+		payment.reference_date = getdate()
+		payment.insert(ignore_permissions=True)
+		payment.submit()
+		frappe.set_user(HUB)
+		# paid today: a period that ended yesterday still has it owing, in full and due then
+		yesterday = add_days(getdate(), -1)
+		before = hub.get_finance_report(str(add_days(yesterday, -20)), str(yesterday), acting_user=ADMIN)
+		owed = {row["invoice"]: row["amount"] for row in before["forecast"]}
+		self.assertEqual(owed.get(invoice.name), invoice.base_grand_total)
+		# the period running to today has it paid
+		now = hub.get_finance_report(str(add_days(yesterday, -20)), str(getdate()), acting_user=ADMIN)
+		self.assertNotIn(invoice.name, {row["invoice"] for row in now["forecast"]})
+		self.assertAlmostEqual(
+			now["summary"]["outstanding"], before["summary"]["outstanding"] - invoice.base_grand_total
+		)
+
+	def test_expected_collections_are_the_invoices_due_in_the_period(self):
+		data = hub.get_finance_report(str(self.start), str(self.end), acting_user=ADMIN)
+		for row in data["forecast"]:
+			self.assertTrue(self.start <= getdate(row["due_date"]) <= self.end)
+		self.assertEqual(
+			data["summary"]["expected_collections"], sum(row["amount"] for row in data["forecast"])
+		)
 
 	def test_hr_alone_gets_no_finance_report(self):
 		with self.assertRaises(frappe.PermissionError):

@@ -16,9 +16,9 @@ import erpnext
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Sum
-from frappe.utils import add_months, date_diff, flt, get_last_day, getdate
+from frappe.utils import date_diff, flt, getdate
 
-from tbo_smart.api.finance.receivables import BUCKETS, bucket_for, load_invoices
+from tbo_smart.api.finance.receivables import BUCKETS, bucket_for
 from tbo_smart.api.hub_leads import acting_as
 from tbo_smart.api.mobile.capabilities import HR_APPROVER_ROLES
 from tbo_smart.finance import get_crm_roles
@@ -389,7 +389,8 @@ def project_payments(hub_projects: list) -> dict:
 
 def with_names(rows: list, doctype: str, key: str, name_key: str) -> None:
 	"""Sets `name_key` on each row to its party's name (Customer.customer_name or
-	Supplier.supplier_name), else the ID itself (a quotation to a Lead, a deleted party)."""
+	Supplier.supplier_name), else the name the row already carries (a quotation to a Lead
+	keeps its own customer_name, the lead's organisation or name), else the ID itself."""
 	ids = list({row[key] for row in rows if row.get(key)})
 	field = "customer_name" if doctype == "Customer" else "supplier_name"
 	names = (
@@ -398,7 +399,7 @@ def with_names(rows: list, doctype: str, key: str, name_key: str) -> None:
 		else {}
 	)
 	for row in rows:
-		row[name_key] = names.get(row.get(key)) or row.get(key)
+		row[name_key] = names.get(row.get(key)) or row.get(name_key) or row.get(key)
 
 
 @frappe.whitelist()
@@ -473,6 +474,7 @@ class FinanceMonth:
 			.select(
 				Quotation.name,
 				Quotation.party_name.as_("customer"),
+				Quotation.customer_name,
 				Quotation.transaction_date.as_("date"),
 				Quotation.base_grand_total.as_("grand_total"),
 				Quotation.status,
@@ -529,12 +531,41 @@ class FinanceMonth:
 		).run(as_dict=True)
 
 	def open_invoices(self) -> list:
-		"""Unpaid invoices posted by the period's end (the Receivables page's own loader)."""
-		return [
-			row
-			for row in load_invoices(None, self.company, None, None, None)
-			if getdate(row.posting_date) <= self.end
-		]
+		"""Invoices posted by the period's end and still unpaid then, each with what was owed on
+		it at the end (the Payment Ledger up to that day, in company currency): a past month
+		shows its own balances, not today's."""
+		Invoice = frappe.qb.DocType("Sales Invoice")
+		return self.owed_at_end(
+			Invoice,
+			"Sales Invoice",
+			(Invoice.name, Invoice.customer, Invoice.posting_date, Invoice.due_date),
+			Invoice.is_return == 0,
+		)
+
+	def owed_at_end(self, Invoice, doctype: str, fields: tuple, condition) -> list:
+		"""`doctype`'s submitted invoices posted by the period's end with something still owed
+		on them at its end: the Payment Ledger's entries against each up to that day
+		(receivables are debit less credit, payables credit less debit, so both are positive)."""
+		Ledger = frappe.qb.DocType("Payment Ledger Entry")
+		owed = Sum(Ledger.amount)
+		return (
+			frappe.qb.from_(Invoice)
+			.join(Ledger)
+			.on((Ledger.against_voucher_type == doctype) & (Ledger.against_voucher_no == Invoice.name))
+			.select(*fields, owed.as_("outstanding_amount"))
+			.where(
+				(Invoice.docstatus == 1)
+				& (Invoice.company == self.company)
+				& (Invoice.posting_date <= self.end)
+				& (Ledger.delinked == 0)
+				& (Ledger.posting_date <= self.end)
+				& condition
+			)
+			.groupby(Invoice.name)
+			.having(owed > 0.005)
+			.orderby(Invoice.due_date)
+			.limit(MAX_ROWS)
+		).run(as_dict=True)
 
 	def receivables(self, invoices: list, received: list, open_invoices: list) -> list[dict]:
 		customers = defaultdict(
@@ -564,8 +595,8 @@ class FinanceMonth:
 		)
 
 	def forecast(self, open_invoices: list) -> list[dict]:
-		"""Unpaid invoices due by the end of the month after the period."""
-		horizon = get_last_day(add_months(self.end, 1))
+		"""Invoices falling due in the period and still unpaid at its end. Ones overdue from
+		before are in the receivables' ageing, not here."""
 		return [
 			{
 				"customer": row.customer,
@@ -574,7 +605,7 @@ class FinanceMonth:
 				"amount": flt(row.outstanding_amount),
 			}
 			for row in open_invoices
-			if row.due_date and getdate(row.due_date) <= horizon
+			if row.due_date and self.start <= getdate(row.due_date) <= self.end
 		]
 
 	def payroll(self) -> dict:
@@ -717,31 +748,22 @@ class FinanceMonth:
 		}
 
 	def payables(self) -> list[dict]:
+		"""Supplier bills posted by the period's end and still unpaid then, with what was owed
+		on each at the end."""
 		Invoice = frappe.qb.DocType("Purchase Invoice")
 		return [
 			{
 				"supplier": row.supplier,
 				"invoice": row.name,
 				"due_date": row.due_date,
-				"outstanding": flt(row.outstanding),
+				"outstanding": flt(row.outstanding_amount),
 			}
-			for row in (
-				frappe.qb.from_(Invoice)
-				.select(
-					Invoice.supplier,
-					Invoice.name,
-					Invoice.due_date,
-					(Invoice.outstanding_amount * Invoice.conversion_rate).as_("outstanding"),
-				)
-				.where(
-					(Invoice.docstatus == 1)
-					& (Invoice.company == self.company)
-					& (Invoice.outstanding_amount > 0)
-					& (Invoice.posting_date <= self.end)
-				)
-				.orderby(Invoice.due_date)
-				.limit(MAX_ROWS)
-			).run(as_dict=True)
+			for row in self.owed_at_end(
+				Invoice,
+				"Purchase Invoice",
+				(Invoice.supplier, Invoice.name, Invoice.due_date),
+				Invoice.is_return == 0,
+			)
 		]
 
 	def cash_flow(self) -> dict:
