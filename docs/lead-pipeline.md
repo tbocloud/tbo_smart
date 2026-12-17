@@ -376,10 +376,21 @@ ERPNext's own masters wherever they fit (`presets.py`):
 | Services and products, their category | **Item** (enabled sales items) and **Item Group** |
 | Rates | **Item Price** on Selling Settings' selling price list |
 | Packages: default lines with description, qty and rate, project duration, validity | **TBO Quotation Package** (new, with **TBO Quotation Package Item** lines). ERPNext's Product Bundle is a stock bundle with no rates, text or duration, so it doesn't fit. A line's rate of 0 means the item's price. |
+| GST | **Sales Taxes and Charges Template** (the company's default is preselected; saving one sets its rows and its **Tax Category**: below) |
+| Payment terms | **Payment Terms Template** (default in settings; ERPNext builds the schedule) |
 | GST | **Sales Taxes and Charges Template** (the company's default is preselected) |
 | Payment terms | **Payment Terms Template** (default in settings; ERPNext builds the schedule, which falls due on Valid till: below) |
 | Terms and conditions | **Terms and Conditions** (default in settings; its text fills the quotation) |
 | Validity | `quotation_validity_days` (30), or a package's own |
+
+**The tax template's rows and Tax Category** (the owner's report of 2026-12-17). Saving a
+quotation from the builder or the hub's pricing (`apply_values` in `api/finance/quotation.py`)
+with a tax template sets the template's rows, also when the quotation already names that template
+but has no rows, and the template's **Tax Category** (In-State, Out-State…), which India
+Compliance and the item tax templates read. Before this a quotation priced with no tax got the
+template's name from the lead's defaults (ERPNext fills a missing one; with Accounts Settings'
+"add taxes from template" off it adds no rows), so the hub showed the template and a total with
+GST while the quotation charged none, and saving the same template again changed nothing.
 
 They are managed through `api/lead_quotation.py` (`get_catalogue`, `save_package`,
 `set_service_rate`; the CRM's catalogue screen went with the CRM app) or in the desk: new and

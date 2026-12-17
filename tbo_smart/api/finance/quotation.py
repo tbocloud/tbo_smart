@@ -223,11 +223,18 @@ def apply_values(doc, values: frappe._dict) -> None:
 	if values.get("company") and doc.is_new():
 		doc.company = values.company
 	template = values.get("taxes_and_charges") or None
-	if template != doc.get("taxes_and_charges") or doc.is_new():
+	# also when the template is the same but has no rows: ERPNext fills a missing template's name
+	# from the lead's defaults without its rows (Accounts Settings' "add taxes from template" off),
+	# so a quotation saved with no tax kept the name and never got its GST
+	if template != doc.get("taxes_and_charges") or doc.is_new() or (template and not doc.get("taxes")):
 		doc.taxes_and_charges = template
 		doc.set("taxes", [])
 		if template:
 			doc.append_taxes_from_master(TAX_TEMPLATE)
+	if template and (category := frappe.db.get_value(TAX_TEMPLATE, template, "tax_category")):
+		# the template's Tax Category (In-State, Out-State…), as India Compliance and the item tax
+		# templates read it
+		doc.tax_category = category
 	doc.valid_till = values.get("valid_till") or doc.valid_till
 	doc.additional_discount_percentage = flt(values.get("additional_discount_percentage"))
 	doc.discount_amount = 0

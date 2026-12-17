@@ -178,6 +178,32 @@ class TestBuilder(LeadQuotationTestCase):
 		self.assertRaises(frappe.ValidationError, api.get_lead_quotations, self.lead)
 		self.assertFalse(api.get_access()["enabled"])
 
+	def test_the_tax_template_brings_its_rows_and_tax_category(self):
+		frappe.set_user("Administrator")
+		category = "TBO Test In-State"
+		if not frappe.db.exists("Tax Category", category):
+			frappe.get_doc({"doctype": "Tax Category", "title": category}).insert(ignore_permissions=True)
+		frappe.db.set_value("Sales Taxes and Charges Template", self.gst, "tax_category", category)
+		self.addCleanup(
+			frappe.db.set_value, "Sales Taxes and Charges Template", self.gst, "tax_category", None
+		)
+		frappe.set_user(BDE)
+		name = self.save(taxes_and_charges=self.gst)["name"]
+		doc = frappe.get_doc("Quotation", name)
+		self.assertEqual((doc.tax_category, len(doc.taxes)), (category, 1))
+
+		# ERPNext fills a missing template's name from the lead's defaults without its rows: the
+		# quotation names the template but charges no tax
+		frappe.set_user("Administrator")
+		frappe.db.delete("Sales Taxes and Charges", {"parenttype": "Quotation", "parent": name})
+		frappe.db.set_value("Quotation", name, {"tax_category": None, "total_taxes_and_charges": 0})
+		frappe.set_user(BDE)
+		# saved again with the same template from the hub: its rows and its category come back
+		self.save(quotation=name, taxes_and_charges=self.gst)
+		doc = frappe.get_doc("Quotation", name)
+		self.assertEqual((doc.tax_category, len(doc.taxes)), (category, 1))
+		self.assertEqual(flt(doc.total_taxes_and_charges), flt(doc.net_total * 0.18, 2))
+
 
 class TestStatuses(LeadQuotationTestCase):
 	def test_sent_negotiation_accepted_moves_the_lead_and_makes_the_deal(self):
