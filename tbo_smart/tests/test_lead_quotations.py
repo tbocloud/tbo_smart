@@ -20,6 +20,7 @@ from tbo_smart.test_utils import (
 	make_gst_template,
 	make_lead,
 	make_lead_meeting,
+	make_payment_terms_template,
 	make_pdf_bytes,
 	make_quotation_item,
 	make_user,
@@ -34,6 +35,8 @@ OWNERS = (BDE, BDE2, BDM)
 SERVICE = "TBO Smart Pipeline Implementation"
 SUPPORT = "TBO Smart Pipeline Support"
 PACKAGE = "TBO Smart Test ERP Starter"
+TERMS = "TBO Smart Test Advance and Balance"
+ADVANCE, BALANCE = "TBO Smart Test Advance", "TBO Smart Test Balance"
 
 
 class LeadQuotationTestCase(FrappeTestCase):
@@ -365,3 +368,62 @@ class TestRevisionsAndOrders(LeadQuotationTestCase):
 		html = frappe.get_print("Quotation", name, print_format="TBO Quotation")
 		self.assertIn("Quote Traders", html)
 		self.assertIn(name, html)
+
+
+class TestDueDates(LeadQuotationTestCase):
+	"""The payment schedule falls due on Valid till (docs/lead-pipeline.md §9.2)."""
+
+	def schedule(self, name):
+		return [
+			getdate(due)
+			for due in frappe.get_all(
+				"Payment Schedule",
+				filters={"parenttype": "Quotation", "parent": name},
+				order_by="idx",
+				pluck="due_date",
+			)
+		]
+
+	def test_due_dates_follow_valid_till(self):
+		frappe.set_user("Administrator")
+		make_payment_terms_template(TERMS, [(ADVANCE, 40, 0), (BALANCE, 60, 30)])
+		frappe.set_user(BDE)
+		name = self.save(payment_terms_template=TERMS)["name"]
+		# the advance on Valid till, the balance its 30 days after
+		self.assertEqual(
+			self.schedule(name), [getdate(add_days(nowdate(), 20)), getdate(add_days(nowdate(), 50))]
+		)
+		self.save(quotation=name, valid_till=add_days(nowdate(), 25), payment_terms_template=TERMS)
+		self.assertEqual(
+			self.schedule(name), [getdate(add_days(nowdate(), 25)), getdate(add_days(nowdate(), 55))]
+		)
+
+		# without payment terms ERPNext's one row falls due on Valid till too
+		whole = self.save()["name"]
+		self.assertEqual(self.schedule(whole), [getdate(add_days(nowdate(), 20))])
+		self.save(quotation=whole, valid_till=add_days(nowdate(), 10))
+		self.assertEqual(self.schedule(whole), [getdate(add_days(nowdate(), 10))])
+
+	def test_a_due_date_typed_by_hand_stays_until_valid_till_changes(self):
+		frappe.set_user(BDE)
+		name = self.save()["name"]
+		doc = frappe.get_doc("Quotation", name)
+		doc.payment_schedule[0].due_date = add_days(nowdate(), 15)
+		doc.save()
+		self.assertEqual(self.schedule(name), [getdate(add_days(nowdate(), 15))])
+
+	def test_revision_of_an_older_quotation_is_dated_today(self):
+		frappe.set_user(BDE)
+		first = self.sent()
+		# sent three days ago: its date and its schedule are in the past now
+		frappe.db.set_value("Quotation", first, "transaction_date", add_days(nowdate(), -3))
+		frappe.db.set_value(
+			"Payment Schedule",
+			{"parenttype": "Quotation", "parent": first},
+			"due_date",
+			add_days(nowdate(), -3),
+		)
+		# ERPNext used to refuse the copy: "Due Date ... cannot be before Posting Date"
+		revision = api.create_revision(first)["name"]
+		valid_till = frappe.db.get_value("Quotation", revision, "valid_till")
+		self.assertEqual(self.schedule(revision), [getdate(valid_till)])

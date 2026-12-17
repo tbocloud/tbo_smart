@@ -378,6 +378,8 @@ ERPNext's own masters wherever they fit (`presets.py`):
 | Packages: default lines with description, qty and rate, project duration, validity | **TBO Quotation Package** (new, with **TBO Quotation Package Item** lines). ERPNext's Product Bundle is a stock bundle with no rates, text or duration, so it doesn't fit. A line's rate of 0 means the item's price. |
 | GST | **Sales Taxes and Charges Template** (the company's default is preselected; saving one sets its rows and its **Tax Category**: below) |
 | Payment terms | **Payment Terms Template** (default in settings; ERPNext builds the schedule) |
+| GST | **Sales Taxes and Charges Template** (the company's default is preselected) |
+| Payment terms | **Payment Terms Template** (default in settings; ERPNext builds the schedule, which falls due on Valid till: below) |
 | Terms and conditions | **Terms and Conditions** (default in settings; its text fills the quotation) |
 | Validity | `quotation_validity_days` (30), or a package's own |
 
@@ -395,6 +397,19 @@ They are managed through `api/lead_quotation.py` (`get_catalogue`, `save_package
 edited packages, and each service's rate. **Only the roles in "Roles that edit presets and
 prices"** (`quotation_preset_roles`, default Sales Manager and System Manager) may change them;
 the API refuses everyone else. A package name must be unique, also when one is renamed.
+
+**Due dates follow Valid till** (the owner's request of 2026-12-17). A quotation's payment
+schedule falls due on its **Valid till**: the first payment on that date, each later one the same
+number of days after it as its payment terms give (ERPNext refuses two rows on one date), discount
+dates moving with their rows. Set whenever Valid till changes (the builder, the hub's pricing, the
+desk form) and when ERPNext builds the schedule (a new quotation, other payment terms), in the
+Quotation hooks `due_dates_before_validate` / `due_dates_after_validate`
+(`lead_pipeline/quotations.py`); the desk form moves the rows as soon as Valid till is changed
+(`public/js/quotation_due_dates.js`). A due date typed by hand stays until Valid till changes. A
+revision is dated today with a fresh Valid till, so its copied schedule moves too: before this, a
+revision of a quotation from an earlier day kept the old due dates and ERPNext refused it ("Due
+Date in the Payment Terms table cannot be before Posting Date"). The hub's collections forecast
+reads these dates (`money.py`), so a quotation's advance is expected by its Valid till.
 
 ### 9.3 Status tracking (`tbo_quote_status`)
 

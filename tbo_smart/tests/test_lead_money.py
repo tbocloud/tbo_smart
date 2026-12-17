@@ -196,7 +196,10 @@ class TestCollections(LeadMoneyTestCase):
 
 	def test_an_order_settles_its_schedule_with_what_came_in(self):
 		frappe.set_user(BDE)
-		name = save_lead_quotation(self.lead, SERVICE, 100000, payment_terms_template=TERMS)["name"]
+		# the schedule falls due on Valid till: the advance in 5 days, the balance 45 days after it
+		name = save_lead_quotation(
+			self.lead, SERVICE, 100000, payment_terms_template=TERMS, valid_till=add_days(nowdate(), 5)
+		)["name"]
 		lead_quotation.mark_sent(name, "Manual", follow_up_days=0)
 		frappe.set_user(HUB)
 		quoted = self.splits_of(self.money(), self.lead)
@@ -222,10 +225,10 @@ class TestCollections(LeadMoneyTestCase):
 			[(row["label"], row["received"], row["outstanding"], row["status"]) for row in splits],
 			[(ADVANCE, advance, 0, money.RECEIVED), (SECOND, 0, second, money.UPCOMING)],
 		)
-		self.assertEqual(getdate(splits[1]["due_date"]), getdate(add_days(nowdate(), 45)))
+		self.assertEqual(getdate(splits[1]["due_date"]), getdate(add_days(nowdate(), 50)))
 		totals = result["totals"]
 		self.assertEqual((totals["advances"], totals["to_collect"], totals["overdue"]), (advance, second, 0))
-		month = getdate(get_first_day(add_days(nowdate(), 45)))
+		month = getdate(get_first_day(add_days(nowdate(), 50)))
 		by_month = {getdate(row["month"]): row["amount"] for row in result["by_month"]["months"]}
 		self.assertEqual(by_month[month], second)
 
