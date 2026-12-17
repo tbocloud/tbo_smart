@@ -318,6 +318,39 @@ def create_revision(doc):
 	return revision
 
 
+def due_dates_before_validate(doc, method=None) -> None:
+	"""Quotation `before_validate`: the payment schedule falls due on Valid till
+	(docs/lead-pipeline.md §9.2). Moved before ERPNext checks the schedule, so a copied one (a
+	revision, dated today) never keeps a due date before its own date. An empty schedule is built
+	by ERPNext during validate and moved after (`due_dates_after_validate`)."""
+	rows = doc.get("payment_schedule")
+	doc.flags.tbo_schedule_built = not rows
+	if rows and doc.has_value_changed("valid_till"):
+		move_due_dates(doc)
+
+
+def due_dates_after_validate(doc, method=None) -> None:
+	"""Quotation `validate`: a schedule ERPNext has just built (from the quotation's date and the
+	payment terms) moved to Valid till as well."""
+	if doc.flags.pop("tbo_schedule_built", False) and doc.get("payment_schedule"):
+		move_due_dates(doc)
+
+
+def move_due_dates(doc) -> None:
+	"""The first payment falls due on Valid till; the later ones keep their days after it (two
+	rows on one date would be refused by ERPNext). Discount dates move with their rows."""
+	if not doc.get("valid_till"):
+		return
+	valid_till = getdate(doc.valid_till)
+	rows = doc.get("payment_schedule")
+	dated = [getdate(row.due_date) for row in rows if row.due_date]
+	shift = (valid_till - min(dated)).days if dated else 0
+	for row in rows:
+		row.due_date = add_days(row.due_date, shift) if row.due_date else valid_till
+		if row.get("discount_date"):
+			row.discount_date = add_days(row.discount_date, shift)
+
+
 def start_family(doc) -> None:
 	"""A new lead quotation starts its own family, revision 0, the latest."""
 	write_tracked(doc, {"tbo_quote_family": doc.name, "tbo_revision_no": 0, "tbo_is_latest": 1})

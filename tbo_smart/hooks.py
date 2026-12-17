@@ -44,7 +44,7 @@ required_apps = ["erpnext", "hrms"]
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
-doctype_js = {"Quotation": "public/js/quotation_adjustment.js"}
+doctype_js = {"Quotation": ["public/js/quotation_adjustment.js", "public/js/quotation_due_dates.js"]}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -156,7 +156,13 @@ doc_events = {
 		"after_insert": "tbo_smart.checkin.employee_checkin.after_insert",
 	},
 	"Quotation": {
-		"validate": ["tbo_smart.sales.remember_lead", "tbo_smart.quotation_control.validate"],
+		# the payment schedule falls due on Valid till (docs/lead-pipeline.md §9.2)
+		"before_validate": "tbo_smart.lead_pipeline.quotations.due_dates_before_validate",
+		"validate": [
+			"tbo_smart.sales.remember_lead",
+			"tbo_smart.quotation_control.validate",
+			"tbo_smart.lead_pipeline.quotations.due_dates_after_validate",
+		],
 		"on_update": [
 			"tbo_smart.quotation_control.on_update",
 			"tbo_smart.finance.stage.stage_changed",
