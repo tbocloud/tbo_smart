@@ -93,6 +93,18 @@ SETUP_DOCTYPES = {
 LINK_FILTERS = {
 	("Employee Onboarding", "job_offer"): {"job_applicant": {"field": "job_applicant"}, "docstatus": 1},
 }
+# the rows a form fills in itself, as the desk's form does in its grid: {doctype: table fieldname}
+FORM_TABLES = {"Expense Claim": "expenses"}
+# a row's field the desk's form fills from another of the row as it is typed, left off the form
+# and filled the same way: {(row doctype, fieldname): fieldname it copies}
+ROW_COPIES = {("Expense Claim Detail", "sanctioned_amount"): "amount"}
+# a required field HRMS sets itself as the record is saved, left off the form while it does
+# (a claim's rate is 1, in the company's currency, unless multi-currency claims are on)
+SAVE_FILLED = {
+	("Expense Claim", "exchange_rate"): lambda: not frappe.db.get_single_value(
+		"HR Settings", "enable_multi_currency_expense_claim"
+	),
+}
 # a template whose activities the desk copies into the record as it is picked
 BOARDING_TEMPLATES = {
 	"Employee Onboarding": ("employee_onboarding_template", "Employee Onboarding Template"),
@@ -301,12 +313,14 @@ def get_hr_form(
 	acting_user: str | None = None,
 ) -> dict:
 	"""What a form for a new `doctype` asks: {doctype, submittable, fields: [{fieldname, label,
-	fieldtype, options, reqd, default, description, can_create, link_filters}]}: the fields to
-	fill (required ones first, then those HRMS lists, filters by or marks bold), with the defaults
-	a new record starts with, or those of the record mapped from `from_doctype` `from_name` (an
-	Employee from its onboarding, MAPPERS). A doctype named by hand (Prompt) asks its name first
-	(`__newname`); a Link field says whether its record may be created on the spot and which of
-	its records fit (LINK_FILTERS)."""
+	fieldtype, options, reqd, default, description, can_create, link_filters}], tables:
+	[{fieldname, label, reqd, fields}]}: the fields to fill (required ones first, then those HRMS
+	lists, filters by or marks bold), with the defaults a new record starts with, or those of the
+	record mapped from `from_doctype` `from_name` (an Employee from its onboarding, MAPPERS). A
+	doctype named by hand (Prompt) asks its name first (`__newname`); a Link field says whether its
+	record may be created on the spot and which of its records fit (LINK_FILTERS). `tables` are the
+	rows the form fills in (FORM_TABLES: an expense claim's expenses), each field with the
+	default a new row starts with."""
 	with acting_as(acting_user, HR_ROLES):
 		allow(doctype, CREATE_DOCTYPES | SETUP_DOCTYPES)
 		if not has(doctype):
@@ -316,20 +330,7 @@ def get_hr_form(
 		meta = frappe.get_meta(doctype)
 		blank = mapped_doc(doctype, from_doctype, from_name) if from_doctype else frappe.new_doc(doctype)
 		creatable = creatable_setup()
-		fields = [
-			{
-				"fieldname": f.fieldname,
-				"label": _(f.label or f.fieldname),
-				"fieldtype": f.fieldtype,
-				"options": f.options,
-				"reqd": cint(f.reqd),
-				"default": str(blank.get(f.fieldname)) if blank.get(f.fieldname) is not None else None,
-				"description": _(f.description) if f.description else None,
-				"can_create": f.fieldtype == "Link" and f.options in creatable,
-				"link_filters": LINK_FILTERS.get((doctype, f.fieldname)),
-			}
-			for f in form_fields(meta)
-		]
+		fields = [form_field(doctype, f, blank, creatable) for f in form_fields(meta)]
 		if named_by_hand(meta):
 			fields.insert(
 				0,
@@ -349,7 +350,45 @@ def get_hr_form(
 			"doctype": doctype,
 			"submittable": bool(meta.is_submittable),
 			"fields": sorted(fields, key=lambda f: -f["reqd"]),
+			"tables": [form_table(table, blank, creatable) for table in form_tables(meta)],
 		}
+
+
+def form_field(doctype: str, f, blank, creatable: set) -> dict:
+	"""A field of the form, with the value `blank` (the new record or row) starts with."""
+	value = blank.get(f.fieldname)
+	return {
+		"fieldname": f.fieldname,
+		"label": _(f.label or f.fieldname),
+		"fieldtype": f.fieldtype,
+		"options": f.options,
+		"reqd": cint(f.reqd),
+		"default": str(value) if value is not None else None,
+		"description": _(f.description) if f.description else None,
+		"can_create": f.fieldtype == "Link" and f.options in creatable,
+		"link_filters": LINK_FILTERS.get((doctype, f.fieldname)),
+	}
+
+
+def form_table(table, doc, creatable: set) -> dict:
+	"""A table of rows the form fills in: its fields, with the defaults a new row of `doc` starts
+	with."""
+	row = frappe.new_doc(table.options, parent_doc=doc, parentfield=table.fieldname)
+	return {
+		"fieldname": table.fieldname,
+		"label": _(table.label or table.fieldname),
+		"reqd": cint(table.reqd),
+		"fields": [
+			form_field(table.options, f, row, creatable) for f in form_fields(frappe.get_meta(table.options))
+		],
+	}
+
+
+def form_tables(meta) -> list:
+	"""The doctype's tables the form fills in (FORM_TABLES)."""
+	fieldname = FORM_TABLES.get(meta.name)
+	table = meta.get_field(fieldname) if fieldname else None
+	return [table] if table and table.fieldtype == "Table" else []
 
 
 def creatable_setup() -> set:
@@ -375,7 +414,8 @@ def mapped_doc(doctype: str, from_doctype: str, from_name: str):
 
 def form_fields(meta) -> list:
 	"""The fields a person fills: editable inputs that are required, listed, filtered by or bold;
-	not those filled from another record (fetch_from) or shown only on a condition."""
+	not those filled from another record (fetch_from) or of the row (ROW_COPIES), those HRMS
+	fills as it saves (SAVE_FILLED) or those shown only on a condition."""
 	return [
 		f
 		for f in meta.fields
@@ -386,6 +426,8 @@ def form_fields(meta) -> list:
 		and f.fieldname not in PRIVATE_FIELDS | {"naming_series", "amended_from"}
 		and (f.reqd or f.in_list_view or f.in_standard_filter or f.bold)
 		and (f.reqd or not f.depends_on)
+		and (meta.name, f.fieldname) not in ROW_COPIES
+		and not SAVE_FILLED.get((meta.name, f.fieldname), lambda: False)()
 	]
 
 
@@ -428,7 +470,9 @@ def link_targets() -> set:
 	targets = set()
 	for doctype in CREATE_DOCTYPES | SETUP_DOCTYPES:
 		if has(doctype):
-			targets |= {f.options for f in form_fields(frappe.get_meta(doctype)) if f.fieldtype == "Link"}
+			meta = frappe.get_meta(doctype)
+			metas = [meta] + [frappe.get_meta(t.options) for t in form_tables(meta)]
+			targets |= {f.options for m in metas for f in form_fields(m) if f.fieldtype == "Link"}
 	for doctype in READ_DOCTYPES | CREATE_DOCTYPES:
 		if has(doctype):
 			targets |= {
@@ -449,8 +493,8 @@ def create_hr_record(
 	from_name: str | None = None,
 	acting_user: str | None = None,
 ) -> dict:
-	"""Create a record from a form's `values` (only its own fields are taken), submitted too
-	when `submit` and the doctype is submittable; made from `from_doctype` `from_name` when given
+	"""Create a record from a form's `values` (only its own fields are taken, and its tables'
+	rows: [{field: value}]), submitted too when `submit` and the doctype is submittable; made from `from_doctype` `from_name` when given
 	(MAPPERS), as the desk's Create menu does. A boarding record picks up its template's
 	activities, as the desk's form copies them in. Returns {doctype, name, docstatus}."""
 	with acting_as(acting_user, HR_ROLES):
@@ -460,6 +504,9 @@ def create_hr_record(
 		allowed = {f.fieldname for f in form_fields(meta)}
 		doc = mapped_doc(doctype, from_doctype, from_name) if from_doctype else frappe.new_doc(doctype)
 		doc.update({k: v for k, v in values.items() if k in allowed and v not in (None, "")})
+		for table in form_tables(meta):
+			for row in values.get(table.fieldname) or []:
+				doc.append(table.fieldname, table_row(table.options, row))
 		if named_by_hand(meta):
 			doc.set("__newname", (values.get("__newname") or "").strip())
 		copy_template_activities(doc)
@@ -467,6 +514,17 @@ def create_hr_record(
 		if cint(submit) and meta.is_submittable:
 			doc.submit()
 		return {"doctype": doctype, "name": doc.name, "docstatus": doc.docstatus}
+
+
+def table_row(doctype: str, values: dict) -> dict:
+	"""A row from the form's values: only its own fields, with those the desk's form copies from
+	another of the row (ROW_COPIES) filled the same way."""
+	allowed = {f.fieldname for f in form_fields(frappe.get_meta(doctype))}
+	row = {k: v for k, v in (values or {}).items() if k in allowed and v not in (None, "")}
+	for (row_doctype, fieldname), source in ROW_COPIES.items():
+		if row_doctype == doctype and source in row:
+			row[fieldname] = row[source]
+	return row
 
 
 def copy_template_activities(doc) -> None:

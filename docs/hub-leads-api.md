@@ -1349,14 +1349,22 @@ grievance details and bank and pay details (`PRIVATE_FIELDS`) are never read or 
   Shift Type, Expense Claim Type, with create permission); `link_filters` narrow its search to
   what fits the form, as the desk's own query does (`LINK_FILTERS`: an onboarding's Job Offer
   `{job_applicant: {field: "job_applicant"}, docstatus: 1}`, where `{field}` is the form's
-  value). Without create permission: 403.
+  value). `tables: [{fieldname, label, reqd, fields}]` are the rows the form fills in, as the
+  desk's form does in its grid (`FORM_TABLES`: an Expense Claim's `expenses`), each `fields` as
+  above with the default a new row starts with. Left off the form: a row's field the desk's form
+  copies from another as it is typed (`ROW_COPIES`: an expense's Sanctioned Amount from its
+  Amount; `create_hr_record` copies it the same way), and a required field HRMS sets itself as
+  the record is saved (`SAVE_FILLED`: an Expense Claim's Exchange Rate, 1 in the company's
+  currency, while HR Settings' multi-currency expense claims are off). Without create
+  permission: 403.
 - **`search_hr_link(doctype, txt?, filters?)`** (GET; `filters` a JSON object): `[{value,
   label}]`, at most 20 records of a doctype a form's Link field or a list's Link column points
   at, matching `txt` by name or title, that the user may read; `filters` (`{field: value}` on
   the doctype's own fields and `docstatus`, never private text) narrow them.
 - **`create_hr_record(doctype, values, submit?, from_doctype?, from_name?)`** (POST; `values` a
   JSON object): inserts the record from the form's own fields (others are ignored; `__newname`
-  names a doctype named by hand), made from `from_doctype` `from_name` when given (as in
+  names a doctype named by hand) and its tables' rows (`{expenses: [{expense_type,
+  expense_date, amount}]}`, each row only its own form fields), made from `from_doctype` `from_name` when given (as in
   `get_hr_form`; HRMS then links the new Employee to its onboarding), and submits it when
   `submit` and the doctype is submittable. An Employee Onboarding or Separation with a template
   and no activities takes the template's activities (the desk's form copies them in as the
