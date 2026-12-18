@@ -103,9 +103,7 @@ ROW_COPIES = {("Expense Claim Detail", "sanctioned_amount"): "amount"}
 # a required field HRMS sets itself as the record is saved, left off the form while it does
 # (a claim's rate is 1, in the company's currency, unless multi-currency claims are on)
 SAVE_FILLED = {
-	("Expense Claim", "exchange_rate"): lambda: not frappe.db.get_single_value(
-		"HR Settings", "enable_multi_currency_expense_claim"
-	),
+	("Expense Claim", "exchange_rate"): lambda: not multi_currency_claims(),
 }
 # a template whose activities the desk copies into the record as it is picked
 BOARDING_TEMPLATES = {
@@ -405,6 +403,14 @@ def creatable_setup() -> set:
 	}
 
 
+def multi_currency_claims() -> bool:
+	"""Whether expense claims may be in another currency. An HRMS with the exchange rate but
+	before the setting (v16 until Aug 2026) always allows it, so the form asks for the rate."""
+	if not frappe.get_meta("HR Settings").has_field("enable_multi_currency_expense_claim"):
+		return True
+	return bool(frappe.db.get_single_value("HR Settings", "enable_multi_currency_expense_claim"))
+
+
 def named_by_hand(meta) -> bool:
 	return (meta.autoname or "").lower() == "prompt"
 
@@ -482,7 +488,14 @@ def search_hr_link(
 
 
 def link_targets() -> set:
-	"""The doctypes the forms' Link fields and the lists' Link columns point at."""
+	"""The doctypes the forms' Link fields and the lists' Link columns point at; worked out
+	once a request, as every keystroke in a Link field searches."""
+	if getattr(frappe.local, "hub_hr_link_targets", None) is None:
+		frappe.local.hub_hr_link_targets = find_link_targets()
+	return frappe.local.hub_hr_link_targets
+
+
+def find_link_targets() -> set:
 	targets = set()
 	for doctype in CREATE_DOCTYPES | SETUP_DOCTYPES:
 		if has(doctype):
@@ -515,6 +528,8 @@ def create_hr_record(
 	activities, as the desk's form copies them in. Returns {doctype, name, docstatus}."""
 	with acting_as(acting_user, HR_ROLES):
 		allow(doctype, CREATE_DOCTYPES | SETUP_DOCTYPES)
+		if not has(doctype):
+			frappe.throw(_("{0} isn't installed on this site.").format(doctype))
 		values = frappe.parse_json(values) if isinstance(values, str) else values or {}
 		meta = frappe.get_meta(doctype)
 		allowed = {f.fieldname for f in form_fields(meta)}
