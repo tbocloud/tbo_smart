@@ -66,6 +66,18 @@ class TestHubHr(FrappeTestCase):
 			hr.get_hr_rows("Salary Slip", ["name"], acting_user=HR_USER)
 		self.assertIn("rows", hr.get_hr_rows("Salary Slip", ["name"], acting_user=HR_MANAGER))
 
+	def test_a_record_types_own_list(self):
+		listed = hr.get_hr_list("Leave Application", acting_user=HR_MANAGER)
+		self.assertEqual(listed["actions"], ["approve", "reject"])
+		self.assertTrue(listed["can_create"])
+		self.assertTrue(listed["rows"])
+		columns = {c["fieldname"] for c in listed["columns"]}
+		self.assertIn("status", columns)
+		self.assertNotIn("description", columns)
+		self.assertEqual(hr.get_hr_list("Attendance", acting_user=HR_MANAGER)["actions"], ["submit"])
+		with self.assertRaises(frappe.PermissionError):
+			hr.get_hr_list("Sales Invoice", acting_user=HR_MANAGER)
+
 	def test_the_leave_form_asks_what_hrms_needs(self):
 		form = hr.get_hr_form("Leave Application", acting_user=HR_MANAGER)
 		self.assertTrue(form["submittable"])
