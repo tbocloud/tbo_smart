@@ -1214,8 +1214,11 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
   - `access`: `{leave_reasons, salaries}`; leave reasons go to HR Manager / HR User / System
     Manager, salaries to HR Manager / System Manager only.
   - `working_days`: the days of the period less the default company's holiday list's holidays.
-  - `employees`: active Employees (only those whose `user_id` is in `users`, when given):
-    `{user, employee, employee_name, department, designation, date_of_joining}`.
+  - `employees`: the active Employees the acting user may read, by their role permissions and
+    User Permissions (a company, a department), as in the desk's Employee list (only those
+    whose `user_id` is in `users`, when given): `{user, employee, employee_name, department,
+    designation, date_of_joining}`. The leaves, balances, attendance and salaries are only
+    these employees'.
   - `leaves`: approved, submitted Leave Applications overlapping the period: `{user, employee,
     leave_type, from_date, to_date, days, half_day, reason}`; `days` are the days inside the
     period (HRMS's `total_leave_days` when the leave lies wholly inside, else the calendar days
@@ -1318,32 +1321,54 @@ grievance details and bank and pay details (`PRIVATE_FIELDS`) are never read or 
   `{rows}`: the user's `frappe.get_list` of the asked fields the site has (HRMS versions
   differ; unknown fields and filters on them are dropped), newest first, at most 2,000; or
   `{missing: true}` when the site hasn't the doctype.
-- **`get_hr_list(doctype)`** (GET): one record type's own list (the hub's sidebar opens one per
-  stage of a step): `{doctype, columns: [{fieldname, label, fieldtype}], rows, actions,
-  can_create}`. Columns: the title field, the fields HRMS lists, then `status`, at most 6, never
-  private text; rows: the latest 100 the user may read (with `name`, `docstatus`, `modified`);
-  `actions`: `["approve", "reject"]` where the doctype has an approval (leave, claims, advances,
-  a Shift Request's status, or a workflow), else `["submit"]` when submittable, else `[]`, for
-  a draft; `can_create`: a `CREATE_DOCTYPES` doctype the user may create. `{doctype, missing:
-  true}` when the site hasn't it.
-- **`get_hr_form(doctype)`** (GET): `{doctype, submittable, fields: [{fieldname, label,
-  fieldtype, options, reqd, default, description}]}`: the inputs a new record asks for:
-  editable, not fetched from another record, and required, listed, filtered by or bold (a
-  conditional field only when required); required first; `default` is what a new record starts
-  with. Without create permission: 403.
-- **`search_hr_link(doctype, txt?)`** (GET): `[{value, label}]`, at most 20 records of a doctype
-  a form's Link field points at, matching `txt` by name or title, that the user may read.
-- **`create_hr_record(doctype, values, submit?)`** (POST; `values` a JSON object): inserts the
-  record from the form's own fields (others are ignored), and submits it when `submit` and the
-  doctype is submittable. Returns `{doctype, name, docstatus}`; HRMS's validation messages come
-  back as errors (417).
-- **`act_on_hr_record(doctype, name, action, reason?)`** (POST; `action` approve, reject or
-  submit): Leave Application, Expense Claim and Employee Advance are decided through the app's
-  `manager.decide_approval` (its workflow, approver and own-record rules); with a workflow on
-  another doctype its action is applied; a Shift Request takes the status and is submitted;
-  anything else is submitted on approve or submit and can't be rejected. A rejection needs
-  `reason` (added as a comment); a record already decided is refused. Returns `{doctype, name,
-  docstatus}`.
+- **`get_hr_list(doctype, filters?, search?)`** (GET; `filters` a JSON object): one record
+  type's own list (the hub's sidebar opens one per stage of a step): `{doctype, columns:
+  [{fieldname, label, fieldtype, options}], rows, actions, submittable, can_create}`. Columns:
+  the title field, the fields HRMS lists, then `status`, at most 6, never private text, with the
+  options of a Select or Link column (for the hub's filters); rows: the latest 100 the user may
+  read (with `name`, `docstatus`, `modified`), narrowed by `filters` (`{column: value}` on the
+  list's own columns and `docstatus`; any other field is ignored, so private text can't be
+  probed) and `search` (in the ID and the title); `actions`: `["approve", "reject"]` where the
+  doctype has an approval (leave, claims, advances, a Shift Request's status, or a workflow),
+  else `["submit"]` when submittable, else `[]`, for a draft; a submitted row's `done_actions`:
+  what it offers after (`DONE_ACTIONS`: an Employee Onboarding's `create_employee` while it has
+  no employee and `complete` while Pending or In Process); `can_create`: a `CREATE_DOCTYPES` or
+  `SETUP_DOCTYPES` doctype the user may create. `{doctype, missing: true}` when the site hasn't
+  it.
+- **`get_hr_form(doctype, from_doctype?, from_name?)`** (GET): `{doctype, submittable, fields:
+  [{fieldname, label, fieldtype, options, reqd, default, description, can_create,
+  link_filters}]}`: the inputs a new record asks for: editable, not fetched from another
+  record, and required, listed, filtered by or bold (a conditional field only when required);
+  required first; `default` is what a new record starts with, or, with `from_doctype` and
+  `from_name`, what the desk's Create menu maps from that record (`MAPPERS`: an Employee from its
+  Employee Onboarding, through HRMS's `make_employee`, refused until the tasks needed for the
+  employee are done). A doctype named by hand (autoname Prompt, e.g. Interview Type, Shift
+  Type) asks its name first as `__newname`. A Link field's `can_create` says its record may be
+  made on the spot (`SETUP_DOCTYPES`: Interview Type, Designation, Employment Type, Leave Type,
+  Shift Type, Expense Claim Type, with create permission); `link_filters` narrow its search to
+  what fits the form, as the desk's own query does (`LINK_FILTERS`: an onboarding's Job Offer
+  `{job_applicant: {field: "job_applicant"}, docstatus: 1}`, where `{field}` is the form's
+  value). Without create permission: 403.
+- **`search_hr_link(doctype, txt?, filters?)`** (GET; `filters` a JSON object): `[{value,
+  label}]`, at most 20 records of a doctype a form's Link field or a list's Link column points
+  at, matching `txt` by name or title, that the user may read; `filters` (`{field: value}` on
+  the doctype's own fields and `docstatus`, never private text) narrow them.
+- **`create_hr_record(doctype, values, submit?, from_doctype?, from_name?)`** (POST; `values` a
+  JSON object): inserts the record from the form's own fields (others are ignored; `__newname`
+  names a doctype named by hand), made from `from_doctype` `from_name` when given (as in
+  `get_hr_form`; HRMS then links the new Employee to its onboarding), and submits it when
+  `submit` and the doctype is submittable. An Employee Onboarding or Separation with a template
+  and no activities takes the template's activities (the desk's form copies them in as the
+  template is picked; submitting turns them into the project's tasks). Returns `{doctype, name,
+  docstatus}`; HRMS's validation messages come back as errors (417).
+- **`act_on_hr_record(doctype, name, action, reason?)`** (POST; `action` approve, reject,
+  submit, or `complete` for a submitted Employee Onboarding): Leave Application, Expense Claim
+  and Employee Advance are decided through the app's `manager.decide_approval` (its workflow,
+  approver and own-record rules); with a workflow on another doctype its action is applied; a
+  Shift Request takes the status and is submitted; anything else is submitted on approve or
+  submit and can't be rejected. A rejection needs `reason` (added as a comment); a record
+  already decided is refused. `complete` is the desk's Mark as Completed (every task and the
+  project done; needs write permission). Returns `{doctype, name, docstatus}`.
 
 ## 3. Links back to the hub
 
@@ -1427,6 +1452,15 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 ## Changelog
 
+- **v1.42 (2026-12-18):** HR onboarding from the hub as on the desk (§2.39): a template's
+  activities come along, an onboarding's Job Offer search shows only the applicant's submitted
+  offers, a submitted onboarding offers Create Employee (mapped by HRMS) and Mark as Completed;
+  setup records a form points at (Interview Type, Designation, …) can be made on the spot,
+  named by hand where the doctype is; lists take filters on their columns and a search.
+  `get_hr_data` (§2.36) lists only the employees the acting user may read (role permissions and
+  User Permissions), so the hub's HR pages show what the desk would.
+  Leave Allocation, Compensatory Leave Request, Leave Encashment, Leave Policy and Holiday List
+  are readable (the hub's Leave dashboard and lists); Leave Encashment can be created.
 - **v1.41 (2026-12-18):** HR work from the hub (§2.39 `tbo_smart.api.hub_hr`): read a step's
   HRMS records and each record type's own list (`get_hr_list`), a form built from a doctype's
   fields with link search, create, and approve, reject or submit, as the acting HR user.

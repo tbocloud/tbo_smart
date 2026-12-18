@@ -4083,3 +4083,63 @@ def lead_visible_in_scope(scope: dict, entry: dict) -> bool:
 		or team & set(entry["assignees"])
 		or (entry["department"] and entry["department"] in scope["departments"])
 	)
+
+
+def make_designation(name: str = "TBO Smart Hub Analyst") -> str:
+	if not frappe.db.exists("Designation", name):
+		frappe.get_doc({"doctype": "Designation", "designation_name": name}).insert(ignore_permissions=True)
+	return name
+
+
+def make_job_offer(applicant_email: str, submit: bool = True) -> tuple[str, str]:
+	"""A Job Applicant and a Job Offer made to them (submitted unless `submit` is False):
+	(applicant, offer)."""
+	applicant = frappe.db.get_value("Job Applicant", {"email_id": applicant_email})
+	if not applicant:
+		applicant = (
+			frappe.get_doc(
+				{
+					"doctype": "Job Applicant",
+					"applicant_name": applicant_email.split("@")[0],
+					"email_id": applicant_email,
+					"status": "Open",
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+	offer = frappe.get_doc(
+		{
+			"doctype": "Job Offer",
+			"job_applicant": applicant,
+			"offer_date": nowdate(),
+			"designation": make_designation(),
+			"company": erpnext.get_default_company(),
+			"status": "Accepted",
+		}
+	).insert(ignore_permissions=True)
+	if submit:
+		offer.submit()
+	return applicant, offer.name
+
+
+def make_onboarding_template(title: str = "TBO Smart Hub Onboarding") -> str:
+	"""An Employee Onboarding Template with two activities, the first needed before the
+	employee is created."""
+	name = frappe.db.get_value("Employee Onboarding Template", {"title": title})
+	if name:
+		return name
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Employee Onboarding Template",
+				"title": title,
+				"activities": [
+					{"activity_name": "Laptop", "user": "Administrator", "required_for_employee_creation": 1},
+					{"activity_name": "Welcome lunch", "user": "Administrator"},
+				],
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)

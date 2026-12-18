@@ -98,23 +98,26 @@ def has(doctype: str) -> bool:
 
 
 def active_employees(users: list | None) -> list[dict]:
-	Employee = frappe.qb.DocType("Employee")
-	query = (
-		frappe.qb.from_(Employee)
-		.select(
-			Employee.user_id.as_("user"),
-			Employee.name.as_("employee"),
-			Employee.employee_name,
-			Employee.department,
-			Employee.designation,
-			Employee.date_of_joining,
-		)
-		.where(Employee.status == "Active")
-		.orderby(Employee.employee_name)
-	)
+	"""The active employees the acting user may read: their role permissions and User
+	Permissions (a company, a department) decide, as in the desk's Employee list; the leave,
+	balances, attendance and salaries read after are only these employees'."""
+	filters = {"status": "Active"}
 	if users is not None:
-		query = query.where(Employee.user_id.isin(users or [""]))
-	return query.run(as_dict=True)
+		filters["user_id"] = ("in", users or [""])
+	return frappe.get_list(
+		"Employee",
+		fields=[
+			"user_id as user",
+			"name as employee",
+			"employee_name",
+			"department",
+			"designation",
+			"date_of_joining",
+		],
+		filters=filters,
+		order_by="employee_name asc",
+		limit_page_length=0,
+	)
 
 
 def working_days(company: str | None, start, end) -> int:
