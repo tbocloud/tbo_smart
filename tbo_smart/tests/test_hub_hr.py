@@ -5,7 +5,9 @@ from frappe.utils import add_days, getdate
 from tbo_smart.api import hub_hr as hr
 from tbo_smart.test_utils import (
 	make_approved_leave_record,
+	make_job_offer,
 	make_leave_type,
+	make_onboarding_template,
 	make_staff,
 	make_user,
 )
@@ -75,6 +77,9 @@ class TestHubHr(FrappeTestCase):
 		self.assertIn("status", columns)
 		self.assertNotIn("description", columns)
 		self.assertEqual(hr.get_hr_list("Attendance", acting_user=HR_MANAGER)["actions"], ["submit"])
+		# the leave dashboard's allocations, and the Leave step's lists
+		self.assertIn("rows", hr.get_hr_rows("Leave Allocation", ["employee"], acting_user=HR_MANAGER))
+		self.assertFalse(hr.get_hr_list("Holiday List", acting_user=HR_MANAGER)["can_create"])
 		with self.assertRaises(frappe.PermissionError):
 			hr.get_hr_list("Sales Invoice", acting_user=HR_MANAGER)
 
@@ -119,3 +124,100 @@ class TestHubHr(FrappeTestCase):
 			acting_user=HR_MANAGER,
 		)
 		self.assertEqual(made["docstatus"], 1)
+
+	def test_a_setup_record_named_by_hand_is_made_on_the_spot(self):
+		form = hr.get_hr_form("Job Offer", acting_user=HR_MANAGER)
+		links = {f["fieldname"]: f for f in form["fields"] if f["fieldtype"] == "Link"}
+		self.assertTrue(links["designation"]["can_create"])
+		self.assertFalse(links["job_applicant"]["can_create"])
+		kind = hr.get_hr_form("Interview Type", acting_user=HR_MANAGER)
+		self.assertEqual(kind["fields"][0]["fieldname"], "__newname")
+		made = hr.create_hr_record(
+			"Interview Type", {"__newname": "Hub Technical Round"}, acting_user=HR_MANAGER
+		)
+		self.assertEqual(made["name"], "Hub Technical Round")
+		with self.assertRaises(frappe.PermissionError):
+			hr.get_hr_form("Company", acting_user=HR_MANAGER)
+
+	def test_a_list_filters_on_its_columns_and_searches(self):
+		everything = hr.get_hr_list("Leave Application", acting_user=HR_MANAGER)["rows"]
+		mine = hr.get_hr_list("Leave Application", {"employee": self.worker}, acting_user=HR_MANAGER)
+		self.assertTrue(mine["rows"])
+		self.assertTrue(all(r.employee == self.worker for r in mine["rows"]))
+		self.assertLessEqual(len(mine["rows"]), len(everything))
+		# a field the list doesn't show is no filter, so private text can't be probed
+		probed = hr.get_hr_list(
+			"Leave Application", {"description": "Family function"}, acting_user=HR_MANAGER
+		)
+		self.assertEqual(len(probed["rows"]), len(everything))
+		found = hr.get_hr_list("Leave Application", search=mine["rows"][0].name, acting_user=HR_MANAGER)
+		self.assertEqual([r.name for r in found["rows"]], [mine["rows"][0].name])
+
+	def test_onboarding_from_the_hub_goes_as_on_the_desk(self):
+		template = make_onboarding_template()
+		applicant, offer = make_job_offer("hubhr.newjoiner@tbosmart.test")
+		_other_applicant, other_offer = make_job_offer("hubhr.otherjoiner@tbosmart.test")
+		# the Job Offer field offers only the applicant's submitted offers
+		form = hr.get_hr_form("Employee Onboarding", acting_user=HR_MANAGER)
+		job_offer = next(f for f in form["fields"] if f["fieldname"] == "job_offer")
+		self.assertEqual(
+			job_offer["link_filters"], {"job_applicant": {"field": "job_applicant"}, "docstatus": 1}
+		)
+		offers = hr.search_hr_link(
+			"Job Offer", "", {"job_applicant": applicant, "docstatus": 1}, acting_user=HR_MANAGER
+		)
+		self.assertEqual([r["value"] for r in offers], [offer])
+		self.assertNotIn(other_offer, [r["value"] for r in offers])
+
+		# the template's activities come along, and submitting makes them tasks
+		made = hr.create_hr_record(
+			"Employee Onboarding",
+			{
+				"job_applicant": applicant,
+				"job_offer": offer,
+				"employee_onboarding_template": template,
+				"date_of_joining": str(add_days(getdate(), 7)),
+				"boarding_begins_on": str(getdate()),
+			},
+			submit=1,
+			acting_user=HR_MANAGER,
+		)
+		onboarding = frappe.get_doc("Employee Onboarding", made["name"])
+		self.assertEqual([a.activity_name for a in onboarding.activities], ["Laptop", "Welcome lunch"])
+		self.assertTrue(onboarding.project)
+		self.assertTrue(all(a.task for a in onboarding.activities))
+
+		row = next(
+			r
+			for r in hr.get_hr_list("Employee Onboarding", acting_user=HR_MANAGER)["rows"]
+			if r.name == made["name"]
+		)
+		self.assertEqual(row["done_actions"], ["create_employee", "complete"])
+
+		# the employee waits for the tasks needed first, as on the desk
+		with self.assertRaises(frappe.ValidationError):
+			hr.get_hr_form("Employee", "Employee Onboarding", made["name"], acting_user=HR_MANAGER)
+		frappe.set_user("Administrator")
+		for activity in onboarding.activities:
+			frappe.db.set_value("Task", activity.task, "status", "Completed")
+		frappe.set_user(HUB)
+		employee_form = hr.get_hr_form(
+			"Employee", "Employee Onboarding", made["name"], acting_user=HR_MANAGER
+		)
+		defaults = {f["fieldname"]: f["default"] for f in employee_form["fields"]}
+		self.assertEqual(defaults["first_name"], onboarding.employee_name)
+		employee = hr.create_hr_record(
+			"Employee",
+			{"gender": "Female", "date_of_birth": "1995-04-01", "first_name": onboarding.employee_name},
+			from_doctype="Employee Onboarding",
+			from_name=made["name"],
+			acting_user=HR_MANAGER,
+		)
+		self.assertEqual(
+			frappe.db.get_value("Employee Onboarding", made["name"], "employee"), employee["name"]
+		)
+
+		hr.act_on_hr_record("Employee Onboarding", made["name"], "complete", acting_user=HR_MANAGER)
+		self.assertEqual(
+			frappe.db.get_value("Employee Onboarding", made["name"], "boarding_status"), "Completed"
+		)

@@ -30,6 +30,11 @@ READ_DOCTYPES = {
 	"Attendance",
 	"Shift Request",
 	"Leave Application",
+	"Leave Allocation",
+	"Compensatory Leave Request",
+	"Leave Encashment",
+	"Leave Policy",
+	"Holiday List",
 	"Appraisal Cycle",
 	"Appraisal",
 	"Goal",
@@ -60,6 +65,7 @@ CREATE_DOCTYPES = {
 	"Leave Application",
 	"Leave Allocation",
 	"Compensatory Leave Request",
+	"Leave Encashment",
 	"Appraisal",
 	"Goal",
 	"Employee Performance Feedback",
@@ -72,6 +78,41 @@ CREATE_DOCTYPES = {
 	"Additional Salary",
 	"Salary Structure Assignment",
 }
+# the small setup records a form's Link field may create on the spot, when the site has none
+# that fits (an Interview Type for a new Interview): each fills in with its own form
+SETUP_DOCTYPES = {
+	"Interview Type",
+	"Designation",
+	"Employment Type",
+	"Leave Type",
+	"Shift Type",
+	"Expense Claim Type",
+}
+# a Link field offering only the records that fit what the form already holds, as the desk's
+# own form does: {(doctype, fieldname): {target field: value, or {"field": form fieldname}}}
+LINK_FILTERS = {
+	("Employee Onboarding", "job_offer"): {"job_applicant": {"field": "job_applicant"}, "docstatus": 1},
+}
+# a template whose activities the desk copies into the record as it is picked
+BOARDING_TEMPLATES = {
+	"Employee Onboarding": ("employee_onboarding_template", "Employee Onboarding Template"),
+	"Employee Separation": ("employee_separation_template", "Employee Separation Template"),
+}
+# a record made from another, as the desk's Create menu makes it: {(from, to): mapper}
+MAPPERS = {
+	(
+		"Employee Onboarding",
+		"Employee",
+	): "hrms.hr.doctype.employee_onboarding.employee_onboarding.make_employee",
+}
+# what a submitted record offers, besides being opened: {doctype: {action: check on its row}}
+DONE_ACTIONS = {
+	"Employee Onboarding": {
+		"create_employee": lambda row: not row.get("employee"),
+		"complete": lambda row: row.get("boarding_status") in ("Pending", "In Process"),
+	},
+}
+DONE_ACTION_FIELDS = {"Employee Onboarding": ["employee", "boarding_status"]}
 # salaries: only for the roles that may read them (hub_reports.SALARY_ROLES)
 PAY_DOCTYPES = {"Salary Slip", "Additional Salary", "Salary Structure Assignment"}
 # never read for the hub, whoever asks: reasons, grievance details, bank and pay details
@@ -158,31 +199,66 @@ def get_hr_rows(
 
 
 @frappe.whitelist()
-def get_hr_list(doctype: str, acting_user: str | None = None) -> dict:
-	"""One record type's own list for the hub: {doctype, columns: [{fieldname, label, fieldtype}],
-	rows, actions, can_create}. The columns are its title and the fields HRMS lists (never private
-	text), with status where it has one; the rows its latest LIST_LIMIT the acting user may read;
-	`actions` what act_on_hr_record does to one still in draft."""
+def get_hr_list(
+	doctype: str,
+	filters: dict | str | None = None,
+	search: str | None = None,
+	acting_user: str | None = None,
+) -> dict:
+	"""One record type's own list for the hub: {doctype, columns: [{fieldname, label, fieldtype,
+	options}], rows, actions, can_create, submittable}. The columns are its title and the fields
+	HRMS lists (never private text), with status where it has one; the rows its latest LIST_LIMIT
+	the acting user may read, narrowed by `filters` ({column: value}, and docstatus) and `search`
+	(in the ID and title); `actions` what act_on_hr_record does to one still in draft, and each
+	submitted row's `done_actions` what it offers after (DONE_ACTIONS)."""
 	with acting_as(acting_user, HR_ROLES):
-		allow(doctype, READ_DOCTYPES | CREATE_DOCTYPES)
+		allow(doctype, READ_DOCTYPES | CREATE_DOCTYPES | SETUP_DOCTYPES)
 		if not has(doctype):
 			return {"doctype": doctype, "missing": True}
 		meta = frappe.get_meta(doctype)
 		columns = list_columns(meta)
-		fields = ["name", "docstatus", "modified", *(c["fieldname"] for c in columns)]
+		extra = [f for f in DONE_ACTION_FIELDS.get(doctype, []) if meta.has_field(f)]
+		fields = ["name", "docstatus", "modified", *(c["fieldname"] for c in columns), *extra]
 		rows = frappe.get_list(
 			doctype,
 			fields=list(dict.fromkeys(fields)),
+			filters=list_filters(columns, filters),
+			or_filters=search_filters(meta, search),
 			limit_page_length=LIST_LIMIT,
 			order_by="modified desc",
 		)
+		checks = DONE_ACTIONS.get(doctype, {})
+		for row in rows:
+			if cint(row.docstatus) == 1 and checks:
+				row["done_actions"] = [action for action, fits in checks.items() if fits(row)]
 		return {
 			"doctype": doctype,
 			"columns": columns,
 			"rows": rows,
 			"actions": list_actions(doctype, meta),
-			"can_create": doctype in CREATE_DOCTYPES and bool(frappe.has_permission(doctype, "create")),
+			"submittable": bool(meta.is_submittable),
+			"can_create": doctype in CREATE_DOCTYPES | SETUP_DOCTYPES
+			and bool(frappe.has_permission(doctype, "create")),
 		}
+
+
+def list_filters(columns: list[dict], filters: dict | str | None) -> list:
+	"""[[field, "=", value]] for the asked filters on the list's own columns (and docstatus);
+	any other field is left out, so private text can't be probed."""
+	asked = frappe.parse_json(filters) if isinstance(filters, str) else filters or {}
+	allowed = {c["fieldname"] for c in columns} | {"docstatus"}
+	return [
+		[field, "=", value] for field, value in asked.items() if field in allowed and value not in (None, "")
+	]
+
+
+def search_filters(meta, search: str | None) -> list | None:
+	"""Words in the ID or the title."""
+	if not (search or "").strip():
+		return None
+	like = f"%{search.strip()}%"
+	title = meta.title_field if meta.title_field and meta.has_field(meta.title_field) else None
+	return [["name", "like", like]] + ([[title, "like", like]] if title else [])
 
 
 def list_columns(meta) -> list[dict]:
@@ -196,7 +272,12 @@ def list_columns(meta) -> list[dict]:
 	picked += [f for f in usable if f.in_list_view and f not in picked]
 	picked += [f for f in usable if f.fieldname == "status" and f not in picked]
 	return [
-		{"fieldname": f.fieldname, "label": _(f.label or f.fieldname), "fieldtype": f.fieldtype}
+		{
+			"fieldname": f.fieldname,
+			"label": _(f.label or f.fieldname),
+			"fieldtype": f.fieldtype,
+			"options": f.options if f.fieldtype in ("Select", "Link") else None,
+		}
 		for f in picked[:LIST_COLUMNS]
 	]
 
@@ -213,18 +294,28 @@ def list_actions(doctype: str, meta) -> list[str]:
 
 
 @frappe.whitelist()
-def get_hr_form(doctype: str, acting_user: str | None = None) -> dict:
+def get_hr_form(
+	doctype: str,
+	from_doctype: str | None = None,
+	from_name: str | None = None,
+	acting_user: str | None = None,
+) -> dict:
 	"""What a form for a new `doctype` asks: {doctype, submittable, fields: [{fieldname, label,
-	fieldtype, options, reqd, default, description}]}: the fields to fill (required ones first,
-	then those HRMS lists, filters by or marks bold), with the defaults a new record starts with."""
+	fieldtype, options, reqd, default, description, can_create, link_filters}]}: the fields to
+	fill (required ones first, then those HRMS lists, filters by or marks bold), with the defaults
+	a new record starts with, or those of the record mapped from `from_doctype` `from_name` (an
+	Employee from its onboarding, MAPPERS). A doctype named by hand (Prompt) asks its name first
+	(`__newname`); a Link field says whether its record may be created on the spot and which of
+	its records fit (LINK_FILTERS)."""
 	with acting_as(acting_user, HR_ROLES):
-		allow(doctype, CREATE_DOCTYPES)
+		allow(doctype, CREATE_DOCTYPES | SETUP_DOCTYPES)
 		if not has(doctype):
 			frappe.throw(_("{0} isn't installed on this site.").format(doctype))
 		if not frappe.has_permission(doctype, "create"):
 			frappe.throw(_("You may not create {0}.").format(_(doctype)), frappe.PermissionError)
 		meta = frappe.get_meta(doctype)
-		blank = frappe.new_doc(doctype)
+		blank = mapped_doc(doctype, from_doctype, from_name) if from_doctype else frappe.new_doc(doctype)
+		creatable = creatable_setup()
 		fields = [
 			{
 				"fieldname": f.fieldname,
@@ -234,14 +325,52 @@ def get_hr_form(doctype: str, acting_user: str | None = None) -> dict:
 				"reqd": cint(f.reqd),
 				"default": str(blank.get(f.fieldname)) if blank.get(f.fieldname) is not None else None,
 				"description": _(f.description) if f.description else None,
+				"can_create": f.fieldtype == "Link" and f.options in creatable,
+				"link_filters": LINK_FILTERS.get((doctype, f.fieldname)),
 			}
 			for f in form_fields(meta)
 		]
+		if named_by_hand(meta):
+			fields.insert(
+				0,
+				{
+					"fieldname": "__newname",
+					"label": _("{0} name").format(_(doctype)),
+					"fieldtype": "Data",
+					"options": None,
+					"reqd": 1,
+					"default": None,
+					"description": None,
+					"can_create": False,
+					"link_filters": None,
+				},
+			)
 		return {
 			"doctype": doctype,
 			"submittable": bool(meta.is_submittable),
 			"fields": sorted(fields, key=lambda f: -f["reqd"]),
 		}
+
+
+def creatable_setup() -> set:
+	"""The SETUP_DOCTYPES the acting user may create."""
+	return {
+		doctype for doctype in SETUP_DOCTYPES if has(doctype) and frappe.has_permission(doctype, "create")
+	}
+
+
+def named_by_hand(meta) -> bool:
+	return (meta.autoname or "").lower() == "prompt"
+
+
+def mapped_doc(doctype: str, from_doctype: str, from_name: str):
+	"""The new `doctype` the desk's Create menu makes from `from_name` (MAPPERS), with the same
+	checks (an Employee only once the onboarding's required tasks are done)."""
+	mapper = MAPPERS.get((from_doctype, doctype))
+	if not mapper:
+		frappe.throw(_("{0} can't be made from {1} here.").format(_(doctype), _(from_doctype)))
+	frappe.has_permission(from_doctype, "read", from_name, throw=True)
+	return frappe.get_attr(mapper)(from_name)
 
 
 def form_fields(meta) -> list:
@@ -261,19 +390,32 @@ def form_fields(meta) -> list:
 
 
 @frappe.whitelist()
-def search_hr_link(doctype: str, txt: str = "", acting_user: str | None = None) -> list[dict]:
+def search_hr_link(
+	doctype: str,
+	txt: str = "",
+	filters: dict | str | None = None,
+	acting_user: str | None = None,
+) -> list[dict]:
 	"""[{value, label}] of the records of `doctype` matching `txt` that the acting user may read,
-	for a Link field of one of the forms."""
+	for a Link field of one of the forms or a list's filter; `filters` ({field: value}, the form's
+	LINK_FILTERS) narrow them to those that fit, on the doctype's own fields and docstatus."""
 	with acting_as(acting_user, HR_ROLES):
 		if doctype not in link_targets():
 			frappe.throw(_("{0} isn't open to the hub.").format(doctype), frappe.PermissionError)
 		meta = frappe.get_meta(doctype)
+		asked = frappe.parse_json(filters) if isinstance(filters, str) else filters or {}
+		fits = [
+			[field, "=", value]
+			for field, value in asked.items()
+			if (field == "docstatus" or meta.has_field(field)) and field not in PRIVATE_FIELDS
+		]
 		title = meta.title_field if meta.title_field and meta.has_field(meta.title_field) else None
 		like = f"%{txt.strip()}%"
 		or_filters = [["name", "like", like]] + ([[title, "like", like]] if title else [])
 		rows = frappe.get_list(
 			doctype,
 			fields=["name", *([title] if title else [])],
+			filters=fits,
 			or_filters=or_filters if txt.strip() else None,
 			limit_page_length=SEARCH_LIMIT,
 			order_by="modified desc",
@@ -282,11 +424,16 @@ def search_hr_link(doctype: str, txt: str = "", acting_user: str | None = None) 
 
 
 def link_targets() -> set:
-	"""The doctypes the forms' Link fields point at."""
+	"""The doctypes the forms' Link fields and the lists' Link columns point at."""
 	targets = set()
-	for doctype in CREATE_DOCTYPES:
+	for doctype in CREATE_DOCTYPES | SETUP_DOCTYPES:
 		if has(doctype):
 			targets |= {f.options for f in form_fields(frappe.get_meta(doctype)) if f.fieldtype == "Link"}
+	for doctype in READ_DOCTYPES | CREATE_DOCTYPES:
+		if has(doctype):
+			targets |= {
+				c["options"] for c in list_columns(frappe.get_meta(doctype)) if c["fieldtype"] == "Link"
+			}
 	return targets
 
 
@@ -295,21 +442,43 @@ def link_targets() -> set:
 
 @frappe.whitelist(methods=["POST"])
 def create_hr_record(
-	doctype: str, values: dict | str, submit: int = 0, acting_user: str | None = None
+	doctype: str,
+	values: dict | str,
+	submit: int = 0,
+	from_doctype: str | None = None,
+	from_name: str | None = None,
+	acting_user: str | None = None,
 ) -> dict:
 	"""Create a record from a form's `values` (only its own fields are taken), submitted too
-	when `submit` and the doctype is submittable. Returns {doctype, name, docstatus}."""
+	when `submit` and the doctype is submittable; made from `from_doctype` `from_name` when given
+	(MAPPERS), as the desk's Create menu does. A boarding record picks up its template's
+	activities, as the desk's form copies them in. Returns {doctype, name, docstatus}."""
 	with acting_as(acting_user, HR_ROLES):
-		allow(doctype, CREATE_DOCTYPES)
+		allow(doctype, CREATE_DOCTYPES | SETUP_DOCTYPES)
 		values = frappe.parse_json(values) if isinstance(values, str) else values or {}
 		meta = frappe.get_meta(doctype)
 		allowed = {f.fieldname for f in form_fields(meta)}
-		doc = frappe.new_doc(doctype)
+		doc = mapped_doc(doctype, from_doctype, from_name) if from_doctype else frappe.new_doc(doctype)
 		doc.update({k: v for k, v in values.items() if k in allowed and v not in (None, "")})
+		if named_by_hand(meta):
+			doc.set("__newname", (values.get("__newname") or "").strip())
+		copy_template_activities(doc)
 		doc.insert()
 		if cint(submit) and meta.is_submittable:
 			doc.submit()
 		return {"doctype": doctype, "name": doc.name, "docstatus": doc.docstatus}
+
+
+def copy_template_activities(doc) -> None:
+	"""An onboarding or separation's activities from its template, when it has none yet: the
+	desk's form copies them in as the template is picked, and submitting makes them tasks."""
+	template = BOARDING_TEMPLATES.get(doc.doctype)
+	if not template or doc.get("activities") or not doc.get(template[0]):
+		return
+	from hrms.controllers.employee_boarding_controller import get_onboarding_details
+
+	for activity in get_onboarding_details(doc.get(template[0]), template[1]):
+		doc.append("activities", activity)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -322,6 +491,8 @@ def act_on_hr_record(
 	Returns {doctype, name, docstatus}."""
 	with acting_as(acting_user, HR_ROLES):
 		allow(doctype, CREATE_DOCTYPES | READ_DOCTYPES)
+		if action == "complete" and doctype == "Employee Onboarding":
+			return complete_onboarding(name)
 		if action not in ("approve", "reject", "submit"):
 			frappe.throw(_("Action must be approve, reject or submit."))
 		approve = action != "reject"
@@ -352,3 +523,13 @@ def act_on_hr_record(
 				"Comment", text=_("{0}: {1}").format(_("Approved") if approve else _("Rejected"), reason)
 			)
 		return {"doctype": doctype, "name": doc.name, "docstatus": doc.docstatus}
+
+
+def complete_onboarding(name: str) -> dict:
+	"""The desk's Mark as Completed: every task of the onboarding done, its project too."""
+	doc = frappe.get_doc("Employee Onboarding", name)
+	doc.check_permission("write")
+	if doc.docstatus != 1:
+		frappe.throw(_("Submit the onboarding first."))
+	doc.mark_onboarding_as_completed()
+	return {"doctype": doc.doctype, "name": doc.name, "docstatus": doc.docstatus}

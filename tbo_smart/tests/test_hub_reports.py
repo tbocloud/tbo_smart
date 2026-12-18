@@ -92,6 +92,23 @@ class TestHubReports(FrappeTestCase):
 		self.assertIsNone(data["salaries"])
 		self.assertEqual(data["leaves"][0]["reason"], "Family function")
 
+	def test_an_hr_user_sees_only_the_employees_the_site_lets_them(self):
+		frappe.set_user("Administrator")
+		own = frappe.db.get_value("Employee", {"user_id": HR_USER})
+		limit = frappe.get_doc(
+			{"doctype": "User Permission", "user": HR_USER, "allow": "Employee", "for_value": own}
+		).insert(ignore_permissions=True)
+		frappe.set_user(HUB)
+		try:
+			data = self.hr(HR_USER)
+		finally:
+			frappe.set_user("Administrator")
+			limit.delete(ignore_permissions=True)
+			frappe.set_user(HUB)
+		self.assertEqual(data["employees"], [])
+		self.assertEqual(data["leaves"], [])
+		self.assertEqual([row["employee"] for row in self.hr(HR_USER)["employees"]], [self.worker])
+
 	def test_a_salesperson_gets_no_hr_data(self):
 		with self.assertRaises(frappe.PermissionError):
 			self.hr(SELLER)
