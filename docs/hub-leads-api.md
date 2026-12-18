@@ -1357,7 +1357,8 @@ grievance details and bank and pay details (`PRIVATE_FIELDS`) are never read or 
   copies from another as it is typed (`ROW_COPIES`: an expense's Sanctioned Amount from its
   Amount; `create_hr_record` copies it the same way), and a required field HRMS sets itself as
   the record is saved (`SAVE_FILLED`: an Expense Claim's Exchange Rate, 1 in the company's
-  currency, while HR Settings' multi-currency expense claims are off). Without create
+  currency, while HR Settings' multi-currency expense claims are off; while they are on, the
+  claim's Currency is asked too, `ASKED_FETCHED`, though HRMS fetches it from the employee). Without create
   permission: 403.
 - **`search_hr_link(doctype, txt?, filters?)`** (GET; `filters` a JSON object): `[{value,
   label}]`, at most 20 records of a doctype a form's Link field or a list's Link column points

@@ -105,6 +105,11 @@ ROW_COPIES = {("Expense Claim Detail", "sanctioned_amount"): "amount"}
 SAVE_FILLED = {
 	("Expense Claim", "exchange_rate"): lambda: not multi_currency_claims(),
 }
+# a field fetched from another record that the form asks for all the same while this holds:
+# a claim in another currency needs one, and an employee without a salary currency gives none
+ASKED_FETCHED = {
+	("Expense Claim", "currency"): lambda: multi_currency_claims(),
+}
 # a template whose activities the desk copies into the record as it is picked
 BOARDING_TEMPLATES = {
 	"Employee Onboarding": ("employee_onboarding_template", "Employee Onboarding Template"),
@@ -434,8 +439,8 @@ def mapped_doc(doctype: str, from_doctype: str, from_name: str):
 
 def form_fields(meta) -> list:
 	"""The fields a person fills: editable inputs that are required, listed, filtered by, bold or
-	name the record (naming_field); not those filled from another record (fetch_from) or of the
-	row (ROW_COPIES), those HRMS fills as it saves (SAVE_FILLED) or those shown only on a
+	name the record (naming_field); not those filled from another record (fetch_from, unless
+	ASKED_FETCHED) or of the row (ROW_COPIES), those HRMS fills as it saves (SAVE_FILLED) or those shown only on a
 	condition."""
 	named_by = naming_field(meta)
 	return [
@@ -444,7 +449,7 @@ def form_fields(meta) -> list:
 		if f.fieldtype in INPUT_TYPES
 		and not f.hidden
 		and not f.read_only
-		and not f.fetch_from
+		and (not f.fetch_from or ASKED_FETCHED.get((meta.name, f.fieldname), lambda: False)())
 		and f.fieldname not in PRIVATE_FIELDS | {"naming_series", "amended_from"}
 		and (f.reqd or f.in_list_view or f.in_standard_filter or f.bold or f.fieldname == named_by)
 		and (f.reqd or f.fieldname == named_by or not f.depends_on)
