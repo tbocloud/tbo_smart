@@ -1318,6 +1318,14 @@ grievance details and bank and pay details (`PRIVATE_FIELDS`) are never read or 
   `{rows}`: the user's `frappe.get_list` of the asked fields the site has (HRMS versions
   differ; unknown fields and filters on them are dropped), newest first, at most 2,000; or
   `{missing: true}` when the site hasn't the doctype.
+- **`get_hr_list(doctype)`** (GET): one record type's own list (the hub's sidebar opens one per
+  stage of a step): `{doctype, columns: [{fieldname, label, fieldtype}], rows, actions,
+  can_create}`. Columns: the title field, the fields HRMS lists, then `status`, at most 6, never
+  private text; rows: the latest 100 the user may read (with `name`, `docstatus`, `modified`);
+  `actions`: `["approve", "reject"]` where the doctype has an approval (leave, claims, advances,
+  a Shift Request's status, or a workflow), else `["submit"]` when submittable, else `[]`, for
+  a draft; `can_create`: a `CREATE_DOCTYPES` doctype the user may create. `{doctype, missing:
+  true}` when the site hasn't it.
 - **`get_hr_form(doctype)`** (GET): `{doctype, submittable, fields: [{fieldname, label,
   fieldtype, options, reqd, default, description}]}`: the inputs a new record asks for:
   editable, not fetched from another record, and required, listed, filtered by or bold (a
@@ -1420,8 +1428,8 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 ## Changelog
 
 - **v1.41 (2026-12-18):** HR work from the hub (§2.39 `tbo_smart.api.hub_hr`): read a step's
-  HRMS records, a form built from a doctype's fields with link search, create, and approve,
-  reject or submit, as the acting HR user.
+  HRMS records and each record type's own list (`get_hr_list`), a form built from a doctype's
+  fields with link search, create, and approve, reject or submit, as the acting HR user.
 - **v1.40 (2026-12-14):** the Project Head report's payments (§2.38 `get_project_finance`):
   each hub project's amount, invoices, received, outstanding, overdue and next due date.
 - **v1.39.1 (2026-12-14):** §2.37's rows carry `customer_name` (receivables, forecast,

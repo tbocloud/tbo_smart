@@ -1,6 +1,7 @@
 """HR work from the TBO Support hub (docs/hub-leads-api.md §2.39).
 
-The hub's HR pages read HRMS here and do HR's work here: they list a step's records, open a
+The hub's HR pages read HRMS here and do HR's work here: they list a step's records and each
+record type's own list, open a
 form built from the doctype's own fields, create the record and approve, reject or submit it.
 Every method runs as the acting user (hub_leads.acting_as) and is refused unless they hold an
 HR role (hub_reports.HR_ROLES); within that, the user's own permissions and HRMS's validations
@@ -111,6 +112,11 @@ INPUT_TYPES = {
 	"Phone",
 }
 SEARCH_LIMIT = 20
+# a record type's own list on the hub: its latest records, and at most this many columns
+LIST_LIMIT = 100
+LIST_COLUMNS = 6
+# what a list column can show
+LIST_TYPES = INPUT_TYPES - {"Small Text", "Text", "Long Text"}
 
 
 def allow(doctype: str, allowed: set) -> None:
@@ -149,6 +155,58 @@ def get_hr_rows(
 			order_by="creation desc",
 		)
 		return {"rows": rows}
+
+
+@frappe.whitelist()
+def get_hr_list(doctype: str, acting_user: str | None = None) -> dict:
+	"""One record type's own list for the hub: {doctype, columns: [{fieldname, label, fieldtype}],
+	rows, actions, can_create}. The columns are its title and the fields HRMS lists (never private
+	text), with status where it has one; the rows its latest LIST_LIMIT the acting user may read;
+	`actions` what act_on_hr_record does to one still in draft."""
+	with acting_as(acting_user, HR_ROLES):
+		allow(doctype, READ_DOCTYPES | CREATE_DOCTYPES)
+		if not has(doctype):
+			return {"doctype": doctype, "missing": True}
+		meta = frappe.get_meta(doctype)
+		columns = list_columns(meta)
+		fields = ["name", "docstatus", "modified", *(c["fieldname"] for c in columns)]
+		rows = frappe.get_list(
+			doctype,
+			fields=list(dict.fromkeys(fields)),
+			limit_page_length=LIST_LIMIT,
+			order_by="modified desc",
+		)
+		return {
+			"doctype": doctype,
+			"columns": columns,
+			"rows": rows,
+			"actions": list_actions(doctype, meta),
+			"can_create": doctype in CREATE_DOCTYPES and bool(frappe.has_permission(doctype, "create")),
+		}
+
+
+def list_columns(meta) -> list[dict]:
+	"""The title field, then the fields HRMS shows in its list view, then status."""
+	usable = [
+		f
+		for f in meta.fields
+		if f.fieldtype in LIST_TYPES and not f.hidden and f.fieldname not in PRIVATE_FIELDS
+	]
+	picked = [f for f in usable if f.fieldname == meta.title_field]
+	picked += [f for f in usable if f.in_list_view and f not in picked]
+	picked += [f for f in usable if f.fieldname == "status" and f not in picked]
+	return [
+		{"fieldname": f.fieldname, "label": _(f.label or f.fieldname), "fieldtype": f.fieldtype}
+		for f in picked[:LIST_COLUMNS]
+	]
+
+
+def list_actions(doctype: str, meta) -> list[str]:
+	"""What act_on_hr_record does to a draft of `doctype`: approve and reject where it has an
+	approval (its own, a status or a workflow), else submit where it is submittable."""
+	if doctype in APPROVAL_KINDS or doctype in STATUS_APPROVALS or get_workflow_name(doctype):
+		return ["approve", "reject"]
+	return ["submit"] if meta.is_submittable else []
 
 
 # ---------- the form ----------
