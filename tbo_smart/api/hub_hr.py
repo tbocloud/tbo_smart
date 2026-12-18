@@ -87,13 +87,15 @@ SETUP_DOCTYPES = {
 	"Leave Type",
 	"Shift Type",
 	"Expense Claim Type",
+	"Skill",
 }
 # a Link field offering only the records that fit what the form already holds, as the desk's
 # own form does: {(doctype, fieldname): {target field: value, or {"field": form fieldname}}}
 LINK_FILTERS = {
 	("Employee Onboarding", "job_offer"): {"job_applicant": {"field": "job_applicant"}, "docstatus": 1},
 }
-# the rows a form fills in itself, as the desk's form does in its grid: {doctype: table fieldname}
+# the rows a form fills in itself, as the desk's form does in its grid, besides every required
+# table (an Interview Type's expected skills): {doctype: table fieldname}
 FORM_TABLES = {"Expense Claim": "expenses"}
 # a row's field the desk's form fills from another of the row as it is typed, left off the form
 # and filled the same way: {(row doctype, fieldname): fieldname it copies}
@@ -362,7 +364,7 @@ def form_field(doctype: str, f, blank, creatable: set) -> dict:
 		"label": _(f.label or f.fieldname),
 		"fieldtype": f.fieldtype,
 		"options": f.options,
-		"reqd": cint(f.reqd),
+		"reqd": cint(f.reqd or f.fieldname == naming_field(frappe.get_meta(doctype))),
 		"default": str(value) if value is not None else None,
 		"description": _(f.description) if f.description else None,
 		"can_create": f.fieldtype == "Link" and f.options in creatable,
@@ -385,10 +387,15 @@ def form_table(table, doc, creatable: set) -> dict:
 
 
 def form_tables(meta) -> list:
-	"""The doctype's tables the form fills in (FORM_TABLES)."""
-	fieldname = FORM_TABLES.get(meta.name)
-	table = meta.get_field(fieldname) if fieldname else None
-	return [table] if table and table.fieldtype == "Table" else []
+	"""The doctype's tables the form fills in: the required ones, which the record can't be saved
+	without, and FORM_TABLES; each only when its rows have a field to fill."""
+	return [
+		f
+		for f in meta.fields
+		if f.fieldtype == "Table"
+		and (f.reqd or FORM_TABLES.get(meta.name) == f.fieldname)
+		and form_fields(frappe.get_meta(f.options))
+	]
 
 
 def creatable_setup() -> set:
@@ -402,6 +409,13 @@ def named_by_hand(meta) -> bool:
 	return (meta.autoname or "").lower() == "prompt"
 
 
+def naming_field(meta) -> str | None:
+	"""The field a doctype is named by (autoname field:<fieldname>, e.g. an Interview Type's name),
+	which the form asks for first, whatever its own settings."""
+	autoname = meta.autoname or ""
+	return autoname[len("field:") :] if autoname.startswith("field:") else None
+
+
 def mapped_doc(doctype: str, from_doctype: str, from_name: str):
 	"""The new `doctype` the desk's Create menu makes from `from_name` (MAPPERS), with the same
 	checks (an Employee only once the onboarding's required tasks are done)."""
@@ -413,9 +427,11 @@ def mapped_doc(doctype: str, from_doctype: str, from_name: str):
 
 
 def form_fields(meta) -> list:
-	"""The fields a person fills: editable inputs that are required, listed, filtered by or bold;
-	not those filled from another record (fetch_from) or of the row (ROW_COPIES), those HRMS
-	fills as it saves (SAVE_FILLED) or those shown only on a condition."""
+	"""The fields a person fills: editable inputs that are required, listed, filtered by, bold or
+	name the record (naming_field); not those filled from another record (fetch_from) or of the
+	row (ROW_COPIES), those HRMS fills as it saves (SAVE_FILLED) or those shown only on a
+	condition."""
+	named_by = naming_field(meta)
 	return [
 		f
 		for f in meta.fields
@@ -424,8 +440,8 @@ def form_fields(meta) -> list:
 		and not f.read_only
 		and not f.fetch_from
 		and f.fieldname not in PRIVATE_FIELDS | {"naming_series", "amended_from"}
-		and (f.reqd or f.in_list_view or f.in_standard_filter or f.bold)
-		and (f.reqd or not f.depends_on)
+		and (f.reqd or f.in_list_view or f.in_standard_filter or f.bold or f.fieldname == named_by)
+		and (f.reqd or f.fieldname == named_by or not f.depends_on)
 		and (meta.name, f.fieldname) not in ROW_COPIES
 		and not SAVE_FILLED.get((meta.name, f.fieldname), lambda: False)()
 	]

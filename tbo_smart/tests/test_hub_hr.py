@@ -176,6 +176,15 @@ class TestHubHr(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			hr.get_hr_form("Company", acting_user=HR_MANAGER)
 
+	def test_a_setup_record_named_by_its_field_asks_for_it(self):
+		# HRMS names a Skill (and, on newer HRMS, an Interview Type) by a field it doesn't mark
+		# required: without it the form was empty
+		form = hr.get_hr_form("Skill", acting_user=HR_MANAGER)
+		first = form["fields"][0]
+		self.assertEqual((first["fieldname"], first["reqd"]), ("skill_name", 1))
+		made = hr.create_hr_record("Skill", {"skill_name": "Hub Negotiation"}, acting_user=HR_MANAGER)
+		self.assertEqual(made["name"], "Hub Negotiation")
+
 	def test_a_list_filters_on_its_columns_and_searches(self):
 		everything = hr.get_hr_list("Leave Application", acting_user=HR_MANAGER)["rows"]
 		mine = hr.get_hr_list("Leave Application", {"employee": self.worker}, acting_user=HR_MANAGER)
