@@ -1304,6 +1304,39 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
   past its due date, `next_due` the earliest due date still owed. A project the site knows
   nothing about is left out.
 
+### 2.39 HR work (`tbo_smart.api.hub_hr`)
+
+The hub's HR section (the employee journey: hire, work, grow, pay and exit) reads HRMS and does
+HR's work here. The acting user must hold an HR role (`hub_reports.HR_ROLES`: HR Manager, HR
+User, System Manager; `acting_as(acting_user, HR_ROLES)`); within that their own permissions
+and HRMS's validations apply, as on the desk. Only the module's HR doctypes are reachable
+(`READ_DOCTYPES` to read, `CREATE_DOCTYPES` to create and act on); Salary Slip, Additional
+Salary and Salary Structure Assignment only for HR Manager / System Manager. Leave reasons,
+grievance details and bank and pay details (`PRIVATE_FIELDS`) are never read or written.
+
+- **`get_hr_rows(doctype, fields, filters?)`** (GET; `fields` and `filters` JSON lists):
+  `{rows}`: the user's `frappe.get_list` of the asked fields the site has (HRMS versions
+  differ; unknown fields and filters on them are dropped), newest first, at most 2,000; or
+  `{missing: true}` when the site hasn't the doctype.
+- **`get_hr_form(doctype)`** (GET): `{doctype, submittable, fields: [{fieldname, label,
+  fieldtype, options, reqd, default, description}]}`: the inputs a new record asks for:
+  editable, not fetched from another record, and required, listed, filtered by or bold (a
+  conditional field only when required); required first; `default` is what a new record starts
+  with. Without create permission: 403.
+- **`search_hr_link(doctype, txt?)`** (GET): `[{value, label}]`, at most 20 records of a doctype
+  a form's Link field points at, matching `txt` by name or title, that the user may read.
+- **`create_hr_record(doctype, values, submit?)`** (POST; `values` a JSON object): inserts the
+  record from the form's own fields (others are ignored), and submits it when `submit` and the
+  doctype is submittable. Returns `{doctype, name, docstatus}`; HRMS's validation messages come
+  back as errors (417).
+- **`act_on_hr_record(doctype, name, action, reason?)`** (POST; `action` approve, reject or
+  submit): Leave Application, Expense Claim and Employee Advance are decided through the app's
+  `manager.decide_approval` (its workflow, approver and own-record rules); with a workflow on
+  another doctype its action is applied; a Shift Request takes the status and is submitted;
+  anything else is submitted on approve or submit and can't be rejected. A rejection needs
+  `reason` (added as a comment); a record already decided is refused. Returns `{doctype, name,
+  docstatus}`.
+
 ## 3. Links back to the hub
 
 Teams messages, emails and the morning digest link to the lead page when TBO Smart Settings →
@@ -1311,6 +1344,11 @@ Teams messages, emails and the morning digest link to the lead page when TBO Sma
 a lead opens at `<url>/<lead name>`, Call today at `<url>?view=call_today`. Blank: the desk.
 
 ## 4. Tests
+
+`tbo_smart/tests/test_hub_hr.py`: only HR may ask; private text and unknown fields left out;
+only HR doctypes, salaries for HR Managers; the leave form's required fields; link search and
+its targets; a leave created from the hub, a rejection without a reason refused, then approved;
+attendance created and submitted.
 
 `tbo_smart/tests/test_lead_overview.py`: the periods; the overview follows the acting user's
 scope and owner filter; totals, the pipeline's value, the funnel and the breakdowns; every
@@ -1381,6 +1419,9 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 ## Changelog
 
+- **v1.41 (2026-12-18):** HR work from the hub (§2.39 `tbo_smart.api.hub_hr`): read a step's
+  HRMS records, a form built from a doctype's fields with link search, create, and approve,
+  reject or submit, as the acting HR user.
 - **v1.40 (2026-12-14):** the Project Head report's payments (§2.38 `get_project_finance`):
   each hub project's amount, invoices, received, outstanding, overdue and next due date.
 - **v1.39.1 (2026-12-14):** §2.37's rows carry `customer_name` (receivables, forecast,
