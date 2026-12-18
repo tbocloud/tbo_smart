@@ -33,6 +33,7 @@ from tbo_smart.lead_pipeline.business import build_business, can_view_business
 from tbo_smart.lead_pipeline.client_documents import chain as document_chain
 from tbo_smart.lead_pipeline.daily_report import DailyReport, my_calls, week_start
 from tbo_smart.lead_pipeline.dashboard import company_currency, people, scope_owners
+from tbo_smart.lead_pipeline.meetings import CANCELLED as MEETING_CANCELLED
 from tbo_smart.lead_pipeline.meetings import DOCTYPE as MEETING
 from tbo_smart.lead_pipeline.money import ProposalMoney
 from tbo_smart.lead_pipeline.overview import LeadOverview, SalesActivity, period_range
@@ -575,6 +576,104 @@ def due_follow_ups(due: str | None = None) -> dict:
 	today = getdate()
 	wanted = {due} if due else {"overdue", "today"}
 	return {lead: day for lead, day in open_follow_ups().items() if due_bucket(day, today) in wanted}
+
+
+# the most meetings one calendar read returns
+MAX_CALENDAR_ROWS = 1000
+# the most days one calendar read covers (a month view with the days around it)
+MAX_CALENDAR_DAYS = 62
+
+
+@frappe.whitelist()
+def get_lead_calendar(
+	from_date: str,
+	to_date: str,
+	mine: bool | int | str = False,
+	owner: str | None = None,
+	acting_user: str | None = None,
+) -> dict:
+	"""The follow-ups and meetings of the leads the acting user may see, from `from_date` to
+	`to_date` (at most MAX_CALENDAR_DAYS), for the hub's lead calendar:
+	{follow_ups: [{lead, lead_name, company_name, date, lead_owner, owner_name, tbo_stage}],
+	meetings: [{name, lead, lead_name, company_name, scheduled_at, duration_minutes, stage_label,
+	status, meeting_type, bde, bde_name, lead_owner}]}. A follow-up is a lead's earliest open
+	follow-up day, as on the Follow-up view; a cancelled meeting is left out. `mine` keeps the
+	leads they own or created, and the meetings they hold; `owner` one person's leads."""
+	start, end = getdate(from_date), getdate(to_date)
+	if end < start:
+		frappe.throw(_("The calendar's end comes before its start."))
+	if (end - start).days >= MAX_CALENDAR_DAYS:
+		frappe.throw(_("Pick at most {0} days.").format(MAX_CALENDAR_DAYS))
+	with acting_as(acting_user) as user:
+		days = follow_ups_between(start, end)
+		meetings = frappe.get_all(
+			MEETING,
+			filters={
+				"scheduled_at": ("between", [f"{start} 00:00:00", f"{end} 23:59:59"]),
+				"status": ("!=", MEETING_CANCELLED),
+			},
+			fields=[
+				"name",
+				"lead",
+				"scheduled_at",
+				"duration_minutes",
+				"stage_label",
+				"status",
+				"meeting_type",
+				"bde",
+			],
+			order_by="scheduled_at asc",
+			limit_page_length=MAX_CALENDAR_ROWS,
+		)
+		filters = {"name": ("in", list(set(days) | {row.lead for row in meetings}) or [""])}
+		if owner:
+			filters["lead_owner"] = owner
+		# what the acting user may see of those leads
+		leads = {
+			row.name: row
+			for row in frappe.get_list(
+				"Lead",
+				filters=filters,
+				fields=["name", "lead_name", "company_name", "lead_owner", "tbo_stage"],
+				limit_page_length=0,
+			)
+		}
+		theirs = set(owned_or_created(user)) if cint(mine) else None
+	names = get_full_names(
+		{row.lead_owner for row in leads.values() if row.lead_owner}
+		| {row.bde for row in meetings if row.bde}
+	)
+	follow_ups = []
+	for lead, day in sorted(days.items(), key=lambda item: (getdate(item[1]), item[0])):
+		row = leads.get(lead)
+		if not row or (theirs is not None and lead not in theirs):
+			continue
+		follow_ups.append(
+			{
+				"lead": lead,
+				"lead_name": row.lead_name,
+				"company_name": row.company_name,
+				"date": getdate(day),
+				"lead_owner": row.lead_owner,
+				"owner_name": names.get(row.lead_owner),
+				"tbo_stage": row.tbo_stage,
+			}
+		)
+	held = []
+	for meeting in meetings:
+		row = leads.get(meeting.lead)
+		if not row or (theirs is not None and meeting.lead not in theirs and meeting.bde != user):
+			continue
+		held.append(
+			{
+				**meeting,
+				"lead_name": row.lead_name,
+				"company_name": row.company_name,
+				"lead_owner": row.lead_owner,
+				"bde_name": names.get(meeting.bde),
+			}
+		)
+	return {"from_date": start, "to_date": end, "follow_ups": follow_ups, "meetings": held}
 
 
 @frappe.whitelist()
