@@ -19,6 +19,7 @@ from tbo_smart.test_utils import (
 HUB = "calendar.hub@tbosmart.test"
 BDE = "calendar.bde@tbosmart.test"
 BDE2 = "calendar.bde2@tbosmart.test"
+MANAGER = "calendar.manager@tbosmart.test"
 OWNERS = (BDE, BDE2)
 
 
@@ -34,6 +35,7 @@ class TestLeadCalendar(FrappeTestCase):
 		make_user(HUB, ["System Manager", "Hub Integration"])
 		for user in OWNERS:
 			make_user(user, ["Sales User"])
+		make_user(MANAGER, ["Sales Manager"])
 
 	def setUp(self):
 		frappe.set_user("Administrator")
@@ -84,8 +86,8 @@ class TestLeadCalendar(FrappeTestCase):
 			self.assertIn(self.held_by_me, names)
 
 	def test_one_owner(self):
-		frappe.set_user(HUB)
-		answer = hub.get_lead_calendar(str(day(0)), str(day(10)), owner=BDE2, acting_user=HUB)
+		# a manager picks one person's leads (the integration user never acts for itself)
+		answer = hub.get_lead_calendar(str(day(0)), str(day(10)), owner=BDE2, acting_user=MANAGER)
 		self.assertEqual([row["lead"] for row in answer["follow_ups"]], [self.theirs])
 		self.assertEqual([row["name"] for row in answer["meetings"]], [self.held_by_me])
 
