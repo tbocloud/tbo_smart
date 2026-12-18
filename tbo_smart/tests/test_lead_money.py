@@ -193,6 +193,13 @@ class TestCollections(LeadMoneyTestCase):
 		self.assertEqual(totals["advances"], 0)
 		# someone else's scope doesn't see it
 		self.assertEqual(self.splits_of(self.money(BDE2), self.lead), [])
+		# the hub's integration user, acting for nobody, reads the whole site (Divisions page)
+		site = hub.get_proposal_money(period="month")
+		self.assertEqual(len(self.splits_of(site, self.lead)), 4)
+		self.assertGreaterEqual(site["totals"]["to_collect"], total)
+		# anyone else still needs to be themselves
+		frappe.set_user(BDE)
+		self.assertRaises(frappe.PermissionError, hub.get_proposal_money, acting_user=BDE2)
 
 	def test_an_order_settles_its_schedule_with_what_came_in(self):
 		frappe.set_user(BDE)

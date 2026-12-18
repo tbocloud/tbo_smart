@@ -960,7 +960,17 @@ def get_proposal_money(
 	"""Proposals and the money after them for the acting user's sales scope (narrowed to
 	`owner`): in the period, the proposals sent and their value, the value won and the advances
 	received; now, every payment split still to come in, with its status, and their total by
-	month (docs/hub-leads-api.md §2.8). `period` as get_overview."""
+	month (docs/hub-leads-api.md §2.8). `period` as get_overview. The hub's integration user
+	may ask without `acting_user` for the whole site (the hub's Divisions page, read for Super
+	Admins who aren't users here); `owner` is then ignored."""
+	if not (acting_user or "").strip() and integration_role() in frappe.get_roles():
+		if not erpnext_installed():
+			frappe.throw(_("Leads need ERPNext on this site."))
+		period = resolve_period(period, from_date, to_date)
+		start, end = period_range(period, from_date, to_date)
+		result = ProposalMoney(start, end, None).build_money()
+		result["period"] = period
+		return result
 	with acting_as(acting_user):
 		period = resolve_period(period, from_date, to_date)
 		board, _allowed = overview_board(period, from_date, to_date, owner, ProposalMoney)
