@@ -4,7 +4,9 @@ from frappe.utils import add_days, getdate
 
 from tbo_smart.api import hub_hr as hr
 from tbo_smart.test_utils import (
+	ensure_expense_claim_payable_account,
 	make_approved_leave_record,
+	make_expense_claim_type,
 	make_job_offer,
 	make_leave_type,
 	make_onboarding_template,
@@ -115,6 +117,41 @@ class TestHubHr(FrappeTestCase):
 		done = hr.act_on_hr_record("Leave Application", made["name"], "approve", acting_user=HR_MANAGER)
 		self.assertEqual(done["docstatus"], 1)
 		self.assertEqual(frappe.db.get_value("Leave Application", made["name"], "status"), "Approved")
+
+	def test_an_expense_claim_asks_for_its_expenses_not_its_rate(self):
+		frappe.set_user("Administrator")
+		expense_type = make_expense_claim_type()
+		ensure_expense_claim_payable_account()
+		frappe.set_user(HUB)
+		form = hr.get_hr_form("Expense Claim", acting_user=HR_MANAGER)
+		self.assertNotIn("exchange_rate", {f["fieldname"] for f in form["fields"]})
+		(table,) = form["tables"]
+		self.assertEqual(table["fieldname"], "expenses")
+		columns = {f["fieldname"]: f for f in table["fields"]}
+		self.assertTrue({"expense_type", "amount"} <= set(columns))
+		self.assertNotIn("sanctioned_amount", columns)
+		self.assertTrue(columns["expense_type"]["can_create"])
+		self.assertIn(
+			expense_type,
+			[r["value"] for r in hr.search_hr_link("Expense Claim Type", "", acting_user=HR_MANAGER)],
+		)
+		made = hr.create_hr_record(
+			"Expense Claim",
+			{
+				"employee": self.worker,
+				"posting_date": str(getdate()),
+				"expenses": [
+					{"expense_type": expense_type, "expense_date": str(getdate()), "amount": 1200},
+					{"expense_type": expense_type, "amount": 300, "not_a_row_field": "ignored"},
+				],
+			},
+			acting_user=HR_MANAGER,
+		)
+		claim = frappe.get_doc("Expense Claim", made["name"])
+		self.assertEqual(claim.total_claimed_amount, 1500)
+		self.assertEqual(claim.total_sanctioned_amount, 1500)
+		if claim.meta.has_field("exchange_rate"):
+			self.assertEqual(claim.exchange_rate, 1)
 
 	def test_create_and_submit_attendance(self):
 		made = hr.create_hr_record(
