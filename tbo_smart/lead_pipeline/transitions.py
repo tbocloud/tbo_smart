@@ -37,8 +37,20 @@ def advance_lead(lead: str, target: str, reason: str) -> bool:
 
 
 def email_sent(lead: str) -> bool:
-	"""A mail went to the lead: a New Lead becomes Email Sent; a lead further along keeps its stage."""
-	return advance_lead(lead, EMAIL_SENT, _("email sent"))
+	"""A mail went to the lead: a New Lead becomes Email Sent; a lead further along keeps its stage.
+	A move that fails (say the site isn't migrated, so the Stage field refuses Email Sent) is undone
+	on its own and kept in the Error Log: the mail has gone, so its timeline entry stays."""
+	savepoint = f"tbo_email_sent_{frappe.generate_hash(length=8)}"
+	frappe.db.savepoint(savepoint)
+	try:
+		return advance_lead(lead, EMAIL_SENT, _("email sent"))
+	except Exception:
+		frappe.db.rollback(save_point=savepoint)
+		frappe.clear_last_message()
+		frappe.log_error(
+			title=_("Lead not moved to Email Sent"), reference_doctype="Lead", reference_name=lead
+		)
+		return False
 
 
 def set_lead_status(lead: str, status: str, reason: str) -> None:

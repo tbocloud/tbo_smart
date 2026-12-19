@@ -151,6 +151,20 @@ class TestStatuses(LeadPipelineTestCase):
 			EMAIL_SENT, frappe.get_all("TBO Stage Change", filters={"parent": fresh}, pluck="stage")
 		)
 
+	def test_an_email_is_kept_when_the_stage_cannot_move(self):
+		lead = make_lead(BDE, "Unmigrated")
+		frappe.set_user(HUB)
+		# as on a site not migrated yet, where the Stage field refuses Email Sent
+		with patch(
+			"tbo_smart.lead_pipeline.transitions.set_lead_status",
+			side_effect=frappe.ValidationError("Stage cannot be Email Sent"),
+		):
+			entry = hub.log_message_sent(lead, "email", "Our brochure", acting_user=BDE)
+		frappe.set_user("Administrator")
+		self.assertTrue(frappe.db.exists("Event", entry["ref"]))
+		self.assertEqual(frappe.db.get_value("Lead", lead, "tbo_stage"), NEW_LEAD)
+		self.assertTrue(frappe.db.exists("Error Log", {"reference_doctype": "Lead", "reference_name": lead}))
+
 	def test_moves_only_forward(self):
 		self.assertTrue(moves_forward(NEW_LEAD, MEETING_SCHEDULED))
 		self.assertTrue(moves_forward(POSITIVE, MEETING_SCHEDULED))

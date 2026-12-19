@@ -71,6 +71,9 @@ names them in this one module.
   move only goes forward. It ranks with Contacted and Not Responding: a call moves it on like
   them (§2.3), the funnel doesn't count it as contacted, and scoring treats it like Not
   Responding (12 points, a move to Contacted is sideways). It can also be set by hand.
+  A move that fails (e.g. a site not migrated yet, whose Stage field doesn't have Email Sent) is
+  undone on its own and written to the Error Log ("Lead not moved to Email Sent"); the email's
+  timeline entry is kept, since the mail has gone (2026-12-19).
 
 - **Old Follow-up** (2026-12-01): a follow-up that has gone on a long time, set by hand. It is
   worked like Follow-up Required (open, scored, on Call today and the follow-ups) and scores a
