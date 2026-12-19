@@ -15,7 +15,7 @@ and every change to the API updates it in the same pull request.
   **enabled**, a **System User**, and has a **sales role** (Sales User, Sales Manager or System
   Manager) and is not itself an integration user; otherwise the call fails with **403**
   (`PermissionError`). The integration user without `acting_user` also gets 403, except for
-  `get_sales_activity` (§2.5), which then counts everyone.
+  `get_sales_activity` (§2.5) and `get_proposal_money` (§2.8), which then count everyone.
 - **The call runs as that user** (`frappe.set_user` for the call, then back to the integration
   user): lists are their `frappe.get_list`, a lead opens only when they may read it, writes need
   their write permission, and every record written is theirs (Comment owner, the lead's
@@ -46,7 +46,7 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 | `get_follow_up_counts` | GET | `owner?`, `mine?`, `acting_user` | `{overdue, today, tomorrow, week, later}`: how many leads the acting user may see have their earliest open follow-up in each, as `list_leads(view="follow_up", due=…)` lists them |
 | `get_overview` | GET | `period` (`week` / `month` / `quarter` / `custom`; default `month`, or `custom` when dates are sent), `from_date?`, `to_date?` (custom), `owner?`, `source?`, `department?` (only the leads of that lead source and lead department, the AI's counts too; said back as `narrowed: {source, department}`, because an older TBO Smart drops arguments it doesn't know), `stages_on?` (a date: `pipeline` and `open` / `open_value` as the leads stood at the end of that day; said back as `stages_on`, null without it), `acting_user` | Overview (§2.4) |
 | `get_lead_intake` | GET | `from_date?`, `to_date?` (default today, at most 62 days), `owner?`, `acting_user` | Intake (§2.4.1) |
-| `get_proposal_money` | GET | `period`, `from_date?`, `to_date?`, `owner?` (as `get_overview`), `acting_user` | Money (§2.8) |
+| `get_proposal_money` | GET | `period`, `from_date?`, `to_date?`, `owner?` (as `get_overview`), `acting_user` (the integration user may leave it out: the whole site, for the hub's Divisions page) | Money (§2.8) |
 | `get_sales_activity` | GET | `from_date?`, `to_date?` (default this month), `acting_user?` (§2.5) | `{from_date, to_date, currency, people: [Activity]}` |
 | `get_lead` | GET | `name`, `acting_user` | `{lead: Lead, timeline: [Item], quotations: [Quotation], proposals: [Proposal row], allowed_stages: [stage name]}` |
 | `create_lead` | POST | `data`, `allow_duplicate?` (1 to create past an email match, §2.9; never past a number), `acting_user` | as `get_lead` |
