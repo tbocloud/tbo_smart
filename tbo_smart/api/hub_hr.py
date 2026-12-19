@@ -1,22 +1,28 @@
 """HR work from the TBO Support hub (docs/hub-leads-api.md §2.39).
 
 The hub's HR pages read HRMS here and do HR's work here: they list a step's records and each
-record type's own list, open a
-form built from the doctype's own fields, create the record and approve, reject or submit it.
+record type's own list, open any record laid out as the desk's form (every field the user may
+read, its tabs, sections and tables), and create, edit, submit, cancel, amend or delete it, run
+its workflow, attach files, and approve or reject it.
 Every method runs as the acting user (hub_leads.acting_as) and is refused unless they hold an
 HR role (hub_reports.HR_ROLES); within that, the user's own permissions and HRMS's validations
-apply, exactly as on the desk. Only the HR doctypes below are reachable, salaries only for the
-roles that may read them, and private text (leave reasons, grievance details) is never read.
+apply, exactly as on the desk. Only the HR doctypes below are reachable, salaries and pay and bank
+details only for the roles that may read them; private text (leave reasons, grievance details)
+stays out of lists and dashboards and shows on a record's own page, as on the desk.
 """
+
+import base64
+import os
 
 import frappe
 from frappe import _
-from frappe.model.workflow import apply_workflow, get_workflow_name
+from frappe.model.workflow import apply_workflow, get_transitions, get_workflow_name
 from frappe.utils import cint
 
 from tbo_smart.api.hub_leads import acting_as
 from tbo_smart.api.hub_reports import HR_ROLES, MAX_ROWS, SALARY_ROLES, has, parse_list
 from tbo_smart.api.mobile.manager import decide_approval, pick_workflow_action
+from tbo_smart.lead_pipeline.lead_files import MAX_FILE_BYTES, TYPES
 
 # what the hub's HR pages list
 READ_DOCTYPES = {
@@ -127,7 +133,9 @@ DONE_ACTIONS = {
 DONE_ACTION_FIELDS = {"Employee Onboarding": ["employee", "boarding_status"]}
 # salaries: only for the roles that may read them (hub_reports.SALARY_ROLES)
 PAY_DOCTYPES = {"Salary Slip", "Additional Salary", "Salary Structure Assignment"}
-# never read for the hub, whoever asks: reasons, grievance details, bank and pay details
+# kept out of the hub's lists, dashboards and the older create form, whoever asks: reasons,
+# grievance details, bank and pay details (a record's own page shows the text ones to whoever
+# may read them on the desk, and PAY_FIELDS only to SALARY_ROLES)
 PRIVATE_FIELDS = {
 	"description",
 	"reason",
@@ -138,6 +146,43 @@ PRIVATE_FIELDS = {
 	"ctc",
 }
 STANDARD_FIELDS = {"name", "creation", "modified", "owner", "docstatus"}
+# a record's pay and bank details: on its page only for SALARY_ROLES, and kept as they are when
+# anyone else saves it
+PAY_FIELDS = {
+	"ctc",
+	"salary_currency",
+	"salary_mode",
+	"bank_name",
+	"bank_ac_no",
+	"iban",
+	"payroll_cost_center",
+}
+# every doctype the hub opens as a record (its record page): read, edited and acted on as the
+# acting user's own permissions allow
+RECORD_DOCTYPES = READ_DOCTYPES | CREATE_DOCTYPES | SETUP_DOCTYPES
+# what only arranges the desk's form
+BREAK_TYPES = {"Tab Break", "Section Break", "Column Break"}
+# what the record page leaves out: it needs the desk's own scripts, or has nothing to fill
+UNSHOWN_TYPES = {"Button", "HTML", "Image", "Fold", "Password", "Geolocation", "Signature", "Barcode", "Icon"}
+TABLE_TYPES = {"Table", "Table MultiSelect"}
+# a value the page sends as "" that is kept as text; any other type takes it as no value
+TEXT_TYPES = {
+	"Data",
+	"Select",
+	"Small Text",
+	"Text",
+	"Long Text",
+	"Text Editor",
+	"Markdown Editor",
+	"HTML Editor",
+	"Code",
+	"Phone",
+	"Autocomplete",
+	"Color",
+	"Read Only",
+}
+# what act_on_hr_doc does to a record
+DOC_ACTIONS = {"cancel", "amend", "delete", "workflow"}
 # the approvals the mobile app already decides (manager.decide_approval), by doctype
 APPROVAL_KINDS = {
 	"Leave Application": "leave",
@@ -176,8 +221,13 @@ def allow(doctype: str, allowed: set) -> None:
 	"""Refuse a doctype outside `allowed`, and salaries to anyone who may not read them."""
 	if doctype not in allowed:
 		frappe.throw(_("{0} isn't open to the hub.").format(doctype), frappe.PermissionError)
-	if doctype in PAY_DOCTYPES and not set(frappe.get_roles()) & SALARY_ROLES:
+	if doctype in PAY_DOCTYPES and not may_see_pay():
 		frappe.throw(_("Salaries are for HR Managers."), frappe.PermissionError)
+
+
+def may_see_pay() -> bool:
+	"""Whether the acting user may read salaries and pay and bank details."""
+	return bool(set(frappe.get_roles()) & SALARY_ROLES)
 
 
 # ---------- reading ----------
@@ -224,7 +274,7 @@ def get_hr_list(
 	(in the ID and title); `actions` what act_on_hr_record does to one still in draft, and each
 	submitted row's `done_actions` what it offers after (DONE_ACTIONS)."""
 	with acting_as(acting_user, HR_ROLES):
-		allow(doctype, READ_DOCTYPES | CREATE_DOCTYPES | SETUP_DOCTYPES)
+		allow(doctype, RECORD_DOCTYPES)
 		if not has(doctype):
 			return {"doctype": doctype, "missing": True}
 		meta = frappe.get_meta(doctype)
@@ -249,8 +299,7 @@ def get_hr_list(
 			"rows": rows,
 			"actions": list_actions(doctype, meta),
 			"submittable": bool(meta.is_submittable),
-			"can_create": doctype in CREATE_DOCTYPES | SETUP_DOCTYPES
-			and bool(frappe.has_permission(doctype, "create")),
+			"can_create": bool(frappe.has_permission(doctype, "create")),
 		}
 
 
@@ -439,11 +488,12 @@ def search_hr_link(
 	acting_user: str | None = None,
 ) -> list[dict]:
 	"""[{value, label}] of the records of `doctype` matching `txt` that the acting user may read,
-	for a Link field of one of the forms or a list's filter; `filters` ({field: value}, the form's
-	LINK_FILTERS) narrow them to those that fit, on the doctype's own fields and docstatus."""
+	for a Link field of a record or a list's filter (any doctype they may read, as the desk's own
+	search; salaries only for SALARY_ROLES); `filters` ({field: value}, the form's LINK_FILTERS)
+	narrow them to those that fit, on the doctype's own fields and docstatus."""
 	with acting_as(acting_user, HR_ROLES):
-		if doctype not in link_targets():
-			frappe.throw(_("{0} isn't open to the hub.").format(doctype), frappe.PermissionError)
+		if not frappe.has_permission(doctype, "read") or (doctype in PAY_DOCTYPES and not may_see_pay()):
+			frappe.throw(_("You may not read {0}.").format(_(doctype)), frappe.PermissionError)
 		meta = frappe.get_meta(doctype)
 		asked = frappe.parse_json(filters) if isinstance(filters, str) else filters or {}
 		fits = [
@@ -463,22 +513,6 @@ def search_hr_link(
 			order_by="modified desc",
 		)
 		return [{"value": r.name, "label": r.get(title) if title and r.get(title) else r.name} for r in rows]
-
-
-def link_targets() -> set:
-	"""The doctypes the forms' Link fields and the lists' Link columns point at."""
-	targets = set()
-	for doctype in CREATE_DOCTYPES | SETUP_DOCTYPES:
-		if has(doctype):
-			meta = frappe.get_meta(doctype)
-			metas = [meta] + [frappe.get_meta(t.options) for t in form_tables(meta)]
-			targets |= {f.options for m in metas for f in form_fields(m) if f.fieldtype == "Link"}
-	for doctype in READ_DOCTYPES | CREATE_DOCTYPES:
-		if has(doctype):
-			targets |= {
-				c["options"] for c in list_columns(frappe.get_meta(doctype)) if c["fieldtype"] == "Link"
-			}
-	return targets
 
 
 # ---------- doing ----------
@@ -591,3 +625,437 @@ def complete_onboarding(name: str) -> dict:
 		frappe.throw(_("Submit the onboarding first."))
 	doc.mark_onboarding_as_completed()
 	return {"doctype": doc.doctype, "name": doc.name, "docstatus": doc.docstatus}
+
+
+# ---------- a record's own page ----------
+
+
+@frappe.whitelist()
+def get_hr_doc(
+	doctype: str,
+	name: str | None = None,
+	from_doctype: str | None = None,
+	from_name: str | None = None,
+	acting_user: str | None = None,
+) -> dict:
+	"""A record for the hub's record page (record()): `name`, or a new one when it is not given,
+	made from `from_doctype` `from_name` as the desk's Create menu makes it (MAPPERS)."""
+	with acting_as(acting_user, HR_ROLES):
+		allow(doctype, RECORD_DOCTYPES)
+		if not has(doctype):
+			frappe.throw(_("{0} isn't installed on this site.").format(doctype))
+		if name:
+			doc = frappe.get_doc(doctype, name)
+			doc.check_permission("read")
+		else:
+			doc = new_record(doctype, from_doctype, from_name)
+		return record(doc)
+
+
+def new_record(doctype: str, from_doctype: str | None = None, from_name: str | None = None):
+	"""A new `doctype` with the defaults the desk's form starts with, or mapped (MAPPERS)."""
+	if not frappe.has_permission(doctype, "create"):
+		frappe.throw(_("You may not create {0}.").format(_(doctype)), frappe.PermissionError)
+	return mapped_doc(doctype, from_doctype, from_name) if from_doctype else frappe.new_doc(doctype)
+
+
+def record(doc) -> dict:
+	"""What the record page shows and may do: {doctype, doc, tabs, children, submittable,
+	named_by_hand, title_field, permissions, workflow}. `doc` is the record's values the acting
+	user may read (as_dict, dates as text, `__islocal` while new); `tabs` the desk form's layout,
+	[{label, sections: [{label, collapsible, depends_on, columns: [[field]]}]}], with only the
+	fields they may read (record_field); `children` each table's row fields by row doctype;
+	`permissions` what they may do to it now; `workflow` its state and the actions open to them."""
+	meta = frappe.get_meta(doc.doctype)
+	pay = may_see_pay()
+	creatable = creatable_setup()
+	answer = {
+		"doctype": doc.doctype,
+		"submittable": bool(meta.is_submittable),
+		"named_by_hand": named_by_hand(meta) and doc.is_new(),
+		"title_field": meta.title_field if meta.title_field and meta.has_field(meta.title_field) else None,
+		"permissions": permissions(doc, meta),
+		"workflow": workflow_of(doc),
+		"tabs": layout(meta, pay, creatable),
+		"children": {
+			table.options: row_fields(doc, table, pay, creatable) for table in meta.get_table_fields()
+		},
+	}
+	if not doc.is_new():
+		doc.apply_fieldlevel_read_permissions()
+	values = doc.as_dict(convert_dates_to_str=True)
+	if not pay:
+		for fieldname in PAY_FIELDS:
+			values.pop(fieldname, None)
+	answer["doc"] = values
+	return answer
+
+
+def row_fields(doc, table, pay: bool, creatable: set) -> list[dict]:
+	"""The fields of a table's rows the acting user may read, as record_field describes them,
+	each with the `default` a new row of `doc` starts with, as the desk's grid adds one."""
+	child = frappe.get_meta(table.options)
+	levels = set(child.get_permlevel_access("write", parenttype=doc.doctype))
+	blank = frappe.new_doc(table.options, parent_doc=doc, parentfield=table.fieldname).as_dict(
+		convert_dates_to_str=True
+	)
+	return [
+		{**record_field(child, f, levels, creatable), "default": blank.get(f.fieldname)}
+		for f in readable(child, pay, doc.doctype)
+		if f.fieldtype not in BREAK_TYPES
+	]
+
+
+def readable(meta, pay: bool, parent: str | None = None) -> list:
+	"""The fields of `meta` (with its breaks) the acting user may read on the record page: of a
+	permission level they may read, not hidden, not of UNSHOWN_TYPES, and pay details only with
+	`pay`; `parent` is the record's doctype when `meta` is a table's row."""
+	levels = set(meta.get_permlevel_access("read", parenttype=parent))
+	return [
+		f
+		for f in meta.fields
+		if f.fieldtype in BREAK_TYPES
+		or (
+			f.permlevel in levels
+			and not f.hidden
+			and f.fieldtype not in UNSHOWN_TYPES
+			and (pay or f.fieldname not in PAY_FIELDS)
+		)
+	]
+
+
+def record_field(meta, f, writable_levels: set, creatable: set) -> dict:
+	"""A field as the record page shows it; its conditions (`depends_on` and the like) are the
+	desk's own expressions, which the page evaluates as the desk's form does."""
+	return {
+		"fieldname": f.fieldname,
+		"label": _(f.label) if f.label else None,
+		"fieldtype": f.fieldtype,
+		"options": f.options,
+		# a value HRMS fills as it saves, or a row's copy of another, is not asked for
+		"reqd": cint(f.reqd) and not auto_filled(meta.name, f.fieldname),
+		"read_only": cint(f.read_only) or f.permlevel not in writable_levels,
+		"allow_on_submit": cint(f.allow_on_submit),
+		"depends_on": f.depends_on or None,
+		"mandatory_depends_on": f.mandatory_depends_on or None,
+		"read_only_depends_on": f.read_only_depends_on or None,
+		"fetch_from": f.fetch_from or None,
+		"fetch_if_empty": cint(f.fetch_if_empty),
+		"description": _(f.description) if f.description else None,
+		"in_list_view": cint(f.in_list_view),
+		"bold": cint(f.bold),
+		"can_create": f.fieldtype == "Link" and f.options in creatable,
+		"link_filters": LINK_FILTERS.get((meta.name, f.fieldname)),
+	}
+
+
+def auto_filled(doctype: str, fieldname: str) -> bool:
+	"""A required field HRMS fills as the record is saved (SAVE_FILLED), or a row's field copied
+	from another of the row (ROW_COPIES)."""
+	if (doctype, fieldname) in ROW_COPIES:
+		return True
+	return bool(SAVE_FILLED.get((doctype, fieldname), lambda: False)())
+
+
+def layout(meta, pay: bool, creatable: set) -> list[dict]:
+	"""The desk form's tabs, sections and columns, with only the fields the acting user may read;
+	a tab or section with nothing left to show is left out, as is a hidden one."""
+	writable = set(meta.get_permlevel_access("write"))
+	tabs = [{"label": _("Details"), "depends_on": None, "hidden": False, "sections": []}]
+
+	def section(f=None) -> dict:
+		return {
+			"label": _(f.label) if f and f.label else None,
+			"collapsible": cint(f.collapsible) if f else 0,
+			"depends_on": (f.depends_on or None) if f else None,
+			"hidden": bool(f and f.hidden),
+			"columns": [[]],
+		}
+
+	for f in readable(meta, pay):
+		if f.fieldtype == "Tab Break":
+			label = _(f.label) if f.label else _("Details")
+			tabs.append(
+				{"label": label, "depends_on": f.depends_on or None, "hidden": bool(f.hidden), "sections": []}
+			)
+			continue
+		if f.fieldtype == "Section Break":
+			tabs[-1]["sections"].append(section(f))
+			continue
+		if not tabs[-1]["sections"]:
+			tabs[-1]["sections"].append(section())
+		current = tabs[-1]["sections"][-1]
+		if f.fieldtype == "Column Break":
+			current["columns"].append([])
+		else:
+			current["columns"][-1].append(record_field(meta, f, writable, creatable))
+	shown = []
+	for tab in tabs:
+		sections = []
+		for s in tab["sections"]:
+			s["columns"] = [column for column in s["columns"] if column]
+			if s["columns"] and not s.pop("hidden"):
+				sections.append(s)
+		if sections and not tab.pop("hidden"):
+			shown.append({**tab, "sections": sections})
+	return shown
+
+
+def permissions(doc, meta) -> dict:
+	"""What the acting user may do to `doc` now: save (a draft, or a new record), submit, update
+	(a submitted record's fields allowed on submit), cancel, amend (a cancelled one) and delete;
+	with a workflow, submitting and cancelling are its actions instead."""
+	new = doc.is_new()
+	flow = bool(get_workflow_name(doc.doctype))
+
+	def may(ptype: str) -> bool:
+		return bool(frappe.has_permission(doc.doctype, ptype, doc=None if new else doc))
+
+	return {
+		"save": doc.docstatus == 0 and may("create" if new else "write"),
+		"submit": doc.docstatus == 0 and bool(meta.is_submittable) and not flow and may("submit"),
+		"update": doc.docstatus == 1 and any(f.allow_on_submit for f in meta.fields) and may("write"),
+		"cancel": doc.docstatus == 1 and not flow and may("cancel"),
+		"amend": doc.docstatus == 2 and may("amend"),
+		"delete": not new and doc.docstatus != 1 and may("delete"),
+	}
+
+
+def workflow_of(doc) -> dict | None:
+	"""{state, actions}: the record's workflow state and the actions open to the acting user."""
+	name = get_workflow_name(doc.doctype)
+	if not name:
+		return None
+	field = frappe.get_cached_value("Workflow", name, "workflow_state_field")
+	actions = [] if doc.is_new() else [t["action"] for t in get_transitions(doc)]
+	return {"state": doc.get(field), "actions": list(dict.fromkeys(actions))}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_hr_doc(
+	doc: dict | str,
+	action: str = "Save",
+	from_doctype: str | None = None,
+	from_name: str | None = None,
+	acting_user: str | None = None,
+) -> dict:
+	"""Save a record from its page, as the desk's form does: `action` Save (create a new one, or
+	change a draft), Submit (save and submit) or Update (a submitted record's fields allowed on
+	submit). `doc` is the page's values ({doctype, name, modified, ...}); only the fields the
+	acting user may write there now are taken (filled()); a record changed on the site since the
+	page read it is refused. A new one is made from `from_doctype` `from_name` (MAPPERS), or
+	amends its cancelled `amended_from`. Returns record() of the saved record."""
+	with acting_as(acting_user, HR_ROLES):
+		values = frappe.parse_json(doc) if isinstance(doc, str) else doc or {}
+		doctype = values.get("doctype")
+		allow(doctype, RECORD_DOCTYPES)
+		if action not in ("Save", "Submit", "Update"):
+			frappe.throw(_("Action must be Save, Submit or Update."))
+		meta = frappe.get_meta(doctype)
+		target = stored(doctype, values) or new_record(doctype, from_doctype, from_name)
+		fill(target, meta, values)
+		if target.is_new():
+			if named_by_hand(meta):
+				target.set("__newname", (values.get("__newname") or "").strip())
+			amend_from(target, values.get("amended_from"))
+			copy_template_activities(target)
+		if action == "Submit":
+			target.submit()
+		else:
+			target.save()
+		return record(target)
+
+
+def stored(doctype: str, values: dict):
+	"""The saved record the page's values change, or None for a new one; refused when it was
+	changed on the site since the page read it."""
+	name = values.get("name")
+	if not name or values.get("__islocal"):
+		return None
+	doc = frappe.get_doc(doctype, name)
+	if values.get("modified") and str(doc.modified) != str(values["modified"]):
+		frappe.throw(
+			_(
+				"{0} {1} was changed on the ERP site after you opened it. Reload it and make your change again."
+			).format(_(doctype), name),
+			frappe.TimestampMismatchError,
+		)
+	return doc
+
+
+def fill(doc, meta, values: dict) -> None:
+	"""Put the page's values on `doc`: only the fields the acting user may write on it now
+	(writable()), each table's rows in the page's order, a row already saved kept by its name
+	with only its writable fields changed; a row's copied field (ROW_COPIES) is filled as the
+	desk's grid fills it."""
+	pay = may_see_pay()
+	for f in writable(meta, doc.docstatus, pay):
+		if f.fieldname not in values:
+			continue
+		if f.fieldtype in TABLE_TYPES:
+			doc.set(f.fieldname, table_rows(doc, f, values.get(f.fieldname) or [], pay))
+		else:
+			doc.set(f.fieldname, cleaned(f, values[f.fieldname]))
+
+
+def writable(meta, docstatus: int, pay: bool, parent: str | None = None) -> list:
+	"""The fields of `meta` the acting user may change on a record in `docstatus`: readable, not
+	read-only, of a level they may write, and once submitted only those allowed on submit."""
+	levels = set(meta.get_permlevel_access("write", parenttype=parent))
+	return [
+		f
+		for f in readable(meta, pay, parent)
+		if f.fieldtype not in BREAK_TYPES
+		and not f.read_only
+		and f.permlevel in levels
+		and (docstatus == 0 or f.allow_on_submit)
+	]
+
+
+def table_rows(doc, table, rows: list, pay: bool) -> list[dict]:
+	"""A table's rows from the page: each saved row kept by its name, its other values as saved."""
+	child = frappe.get_meta(table.options)
+	allowed = writable(child, doc.docstatus, pay, doc.doctype)
+	saved = {row.name: row for row in doc.get(table.fieldname) or []}
+	out = []
+	for given in rows:
+		old = saved.get(given.get("name"))
+		row = old.as_dict() if old else {}
+		row.pop("idx", None)
+		for f in allowed:
+			if f.fieldname in given:
+				row[f.fieldname] = cleaned(f, given[f.fieldname])
+		for (row_doctype, fieldname), source in ROW_COPIES.items():
+			if row_doctype == child.name and not row.get(fieldname) and row.get(source):
+				row[fieldname] = row[source]
+		out.append(row)
+	return out
+
+
+def cleaned(f, value):
+	"""The page's "" as no value, but for text."""
+	return None if value == "" and f.fieldtype not in TEXT_TYPES else value
+
+
+def amend_from(doc, amended: str | None) -> None:
+	"""A new record amending its cancelled `amended` (the desk's Amend), when the acting user may."""
+	if not amended:
+		return
+	source = frappe.get_doc(doc.doctype, amended)
+	if source.docstatus != 2:
+		frappe.throw(_("Only a cancelled {0} can be amended.").format(_(doc.doctype)))
+	source.check_permission("amend")
+	doc.amended_from = amended
+
+
+@frappe.whitelist(methods=["POST"])
+def act_on_hr_doc(
+	doctype: str,
+	name: str,
+	action: str,
+	workflow_action: str | None = None,
+	acting_user: str | None = None,
+) -> dict:
+	"""cancel a submitted record, delete one, run one of its `workflow_action`s, or amend a
+	cancelled one: record() of the record after (amend: of the new, unsaved amendment, which
+	save_hr_doc saves); delete: {doctype, name, deleted: true}."""
+	with acting_as(acting_user, HR_ROLES):
+		allow(doctype, RECORD_DOCTYPES)
+		if action not in DOC_ACTIONS:
+			frappe.throw(_("Action must be cancel, amend, delete or workflow."))
+		doc = frappe.get_doc(doctype, name)
+		if action == "delete":
+			frappe.delete_doc(doctype, name)
+			return {"doctype": doctype, "name": name, "deleted": True}
+		if action == "amend":
+			if doc.docstatus != 2:
+				frappe.throw(_("Only a cancelled {0} can be amended.").format(_(doctype)))
+			doc.check_permission("amend")
+			amendment = frappe.copy_doc(doc)
+			# copy_doc keeps the status while tests run
+			amendment.docstatus = 0
+			amendment.amended_from = name
+			return record(amendment)
+		if action == "cancel":
+			doc.cancel()
+		else:
+			if not workflow_action:
+				frappe.throw(_("Say which workflow action to apply."))
+			apply_workflow(doc, workflow_action)
+		return record(frappe.get_doc(doctype, name))
+
+
+@frappe.whitelist()
+def get_hr_link_values(doctype: str, name: str, fields: list | str, acting_user: str | None = None) -> dict:
+	"""{field: value} of a linked record for a record page's fields fetched from it (fetch_from:
+	an employee's name as the employee is picked): only fields the acting user may read."""
+	with acting_as(acting_user, HR_ROLES):
+		if doctype in PAY_DOCTYPES and not may_see_pay():
+			frappe.throw(_("Salaries are for HR Managers."), frappe.PermissionError)
+		frappe.has_permission(doctype, "read", name, throw=True)
+		meta = frappe.get_meta(doctype)
+		pay = may_see_pay()
+		shown = {f.fieldname for f in readable(meta, pay) if f.fieldtype not in BREAK_TYPES}
+		wanted = [f for f in parse_list(fields) or [] if f in shown or f == "name"]
+		if not wanted:
+			return {}
+		return frappe.db.get_value(doctype, name, wanted, as_dict=True) or {}
+
+
+@frappe.whitelist(methods=["POST"])
+def attach_hr_file(
+	doctype: str,
+	filename: str,
+	content_base64: str,
+	name: str | None = None,
+	fieldname: str | None = None,
+	acting_user: str | None = None,
+) -> dict:
+	"""A private file for a record's Attach field, at most 10 MB: attached to `name` when the
+	record is saved (the acting user must be able to change it), else kept until the new record is
+	saved with its URL, as the desk's uploader does. Returns {file_url, file_name}."""
+	with acting_as(acting_user, HR_ROLES):
+		allow(doctype, RECORD_DOCTYPES)
+		if name:
+			frappe.has_permission(doctype, "write", name, throw=True)
+		elif not frappe.has_permission(doctype, "create"):
+			frappe.throw(_("You may not create {0}.").format(_(doctype)), frappe.PermissionError)
+		content = base64.b64decode(content_base64 or "", validate=True)
+		if not content:
+			frappe.throw(_("The file is empty."))
+		if len(content) > MAX_FILE_BYTES:
+			frappe.throw(_("A file can be at most 10 MB."))
+		file = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": (filename or "file").rsplit("/", 1)[-1].rsplit("\\", 1)[-1],
+				"attached_to_doctype": doctype if name else None,
+				"attached_to_name": name,
+				"attached_to_field": fieldname if name else None,
+				"is_private": 1,
+				"content": content,
+			}
+		)
+		file.save()
+		return {"file_url": file.file_url, "file_name": file.file_name}
+
+
+@frappe.whitelist()
+def get_hr_file(file_url: str, acting_user: str | None = None) -> None:
+	"""A record's file to anyone who may read it on the desk; the response is the file, not JSON."""
+	with acting_as(acting_user, HR_ROLES):
+		name = frappe.db.get_value("File", {"file_url": file_url}, "name")
+		if not name:
+			frappe.throw(_("The file isn't there."), frappe.DoesNotExistError)
+		file = frappe.get_doc("File", name)
+		if file.attached_to_doctype and file.attached_to_doctype not in RECORD_DOCTYPES:
+			frappe.throw(_("That file isn't open to the hub."), frappe.PermissionError)
+		if not file.is_downloadable():
+			frappe.throw(_("You may not read that file."), frappe.PermissionError)
+		content = file.get_content()
+	frappe.local.response.filename = file.file_name
+	frappe.local.response.filecontent = content.encode() if isinstance(content, str) else content
+	extension = os.path.splitext(file.file_name or "")[1].lower()
+	frappe.local.response.content_type = TYPES.get(extension, "application/octet-stream")
+	frappe.local.response.display_content_as = "attachment"
+	frappe.local.response.type = "download"

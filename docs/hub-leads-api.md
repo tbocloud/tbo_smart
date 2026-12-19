@@ -1316,7 +1316,12 @@ User, System Manager; `acting_as(acting_user, HR_ROLES)`); within that their own
 and HRMS's validations apply, as on the desk. Only the module's HR doctypes are reachable
 (`READ_DOCTYPES` to read, `CREATE_DOCTYPES` to create and act on); Salary Slip, Additional
 Salary and Salary Structure Assignment only for HR Manager / System Manager. Leave reasons,
-grievance details and bank and pay details (`PRIVATE_FIELDS`) are never read or written.
+grievance details and bank and pay details (`PRIVATE_FIELDS`) stay out of lists, dashboards and
+`get_hr_form`; a record's own page (`get_hr_doc`, below) shows the text ones to whoever may read
+them on the desk, and pay and bank details (`PAY_FIELDS`: CTC, salary currency and mode, bank,
+account, IBAN, payroll cost center) only to HR Manager / System Manager, whose values anyone
+else's save leaves as they are. Every doctype the hub reaches (`RECORD_DOCTYPES`) opens as a
+record and can be created from its list where the user has create permission.
 
 - **`get_hr_rows(doctype, fields, filters?)`** (GET; `fields` and `filters` JSON lists):
   `{rows}`: the user's `frappe.get_list` of the asked fields the site has (HRMS versions
@@ -1358,8 +1363,8 @@ grievance details and bank and pay details (`PRIVATE_FIELDS`) are never read or 
   currency, while HR Settings' multi-currency expense claims are off). Without create
   permission: 403.
 - **`search_hr_link(doctype, txt?, filters?)`** (GET; `filters` a JSON object): `[{value,
-  label}]`, at most 20 records of a doctype a form's Link field or a list's Link column points
-  at, matching `txt` by name or title, that the user may read; `filters` (`{field: value}` on
+  label}]`, at most 20 records of any doctype the user may read (as the desk's own link search;
+  the salary doctypes only for HR Manager / System Manager), matching `txt` by name or title; `filters` (`{field: value}` on
   the doctype's own fields and `docstatus`, never private text) narrow them.
 - **`create_hr_record(doctype, values, submit?, from_doctype?, from_name?)`** (POST; `values` a
   JSON object): inserts the record from the form's own fields (others are ignored; `__newname`
@@ -1378,6 +1383,45 @@ grievance details and bank and pay details (`PRIVATE_FIELDS`) are never read or 
   submit and can't be rejected. A rejection needs `reason` (added as a comment); a record
   already decided is refused. `complete` is the desk's Mark as Completed (every task and the
   project done; needs write permission). Returns `{doctype, name, docstatus}`.
+- **`get_hr_doc(doctype, name?, from_doctype?, from_name?)`** (GET): a record for the hub's
+  record page, or a new one without `name` (with create permission; mapped from `from_doctype`
+  `from_name` as in `get_hr_form`): `{doctype, doc, tabs, children, submittable, named_by_hand,
+  title_field, permissions, workflow}`. `doc` is `as_dict` of what the user may read (field
+  permission levels applied; dates as text; `__islocal` while new). `tabs` is the desk form's
+  layout, `[{label, depends_on, sections: [{label, collapsible, depends_on, columns:
+  [[field]]}]}]`, with the fields the user may read that aren't hidden (and not Button, HTML,
+  Image, Password, Geolocation, Signature, Barcode), each `{fieldname, label, fieldtype, options,
+  reqd, read_only, allow_on_submit, depends_on, mandatory_depends_on, read_only_depends_on,
+  fetch_from, fetch_if_empty, description, in_list_view, bold, can_create, link_filters}`
+  (`read_only` also when the user can't write its level; `reqd` off where HRMS fills it as it
+  saves, `SAVE_FILLED`, or a row copies it, `ROW_COPIES`); the conditions are the desk's own
+  expressions, evaluated by the hub as the desk's form does. `children` maps each table's row
+  doctype to its fields, the same way, each with the `default` a new row starts with. `permissions`: `{save, submit, update, cancel, amend,
+  delete}` for the user now (`update`: a submitted record with fields allowed on submit; with a
+  workflow, submitting and cancelling are its actions); `workflow`: `{state, actions}` or null.
+- **`save_hr_doc(doc, action?, from_doctype?, from_name?)`** (POST; `doc` the page's values):
+  `action` `Save` (a new record, or a draft), `Submit` or `Update` (a submitted record's fields
+  allowed on submit). Only the fields the user may write now are taken (readable, not read-only,
+  of a level they may write, after submitting only those allowed on submit); tables take the
+  page's rows in order, a saved row kept by its `name` with only its writable fields changed, a
+  row's copied field filled as the desk's grid fills it. A saved record whose `modified` differs
+  from the page's is refused (`TimestampMismatchError`), as the desk refuses it. A new record
+  is mapped when `from_doctype` is given, named from `__newname` for a doctype named by hand,
+  amends its cancelled `amended_from` with amend permission, and takes a boarding template's
+  activities. Returns `get_hr_doc`'s answer for the saved record.
+- **`act_on_hr_doc(doctype, name, action, workflow_action?)`** (POST): `cancel` a submitted
+  record, `delete` one (`{doctype, name, deleted: true}`), apply its workflow's
+  `workflow_action` (`workflow`), or `amend` a cancelled one (the new, unsaved amendment, which
+  `save_hr_doc` saves); else `get_hr_doc`'s answer for the record after.
+- **`get_hr_link_values(doctype, name, fields)`** (GET; `fields` a JSON list): `{field: value}`
+  of a linked record the user may read, for a record page's fields fetched from it
+  (`fetch_from`); only fields they may read there (pay details as above).
+- **`attach_hr_file(doctype, filename, content_base64, name?, fieldname?)`** (POST): a private
+  File of at most 10 MB for a record's Attach field, attached to `name` (with write permission)
+  or, for a record not saved yet (with create permission), unattached until it is saved with the
+  file's URL, as the desk's uploader does: `{file_url, file_name}`.
+- **`get_hr_file(file_url)`** (GET): the file itself (a download, not JSON), when the user may
+  read it on the desk and it belongs to a record the hub reaches (or to none).
 
 ## 3. Links back to the hub
 
@@ -1460,6 +1504,16 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.43 (2026-12-19):** HR records from the hub as on the desk (§2.39): `get_hr_doc` lays out
+  any HR record with every field the user may read (tabs, sections, tables, conditions),
+  `save_hr_doc` creates, changes, submits and updates it, `act_on_hr_doc` cancels, amends,
+  deletes or runs its workflow, `get_hr_link_values` fills fetched fields, `attach_hr_file` and
+  `get_hr_file` carry its files. A record's leave reason or grievance text shows on its own page
+  to whoever may read it (lists and dashboards still leave it out); pay and bank details only to
+  HR Manager / System Manager. Link search covers any doctype the user may read; every HR
+  doctype can be created from its list with create permission. `get_hr_form` and
+  `create_hr_record` stay for hubs that haven't moved to the record page yet.
 
 - **v1.42 (2026-12-18):** HR onboarding from the hub as on the desk (§2.39): a template's
   activities come along, an onboarding's Job Offer search shows only the applicant's submitted
