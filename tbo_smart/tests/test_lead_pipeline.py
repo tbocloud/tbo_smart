@@ -5,6 +5,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate, nowdate
 
+from tbo_smart.api import hub_leads as hub
 from tbo_smart.api import lead_pipeline as api
 from tbo_smart.api.mobile import crm as mobile_crm
 from tbo_smart.api.mobile import meeting as mobile_meeting
@@ -12,6 +13,8 @@ from tbo_smart.lead_pipeline import meetings
 from tbo_smart.lead_pipeline.statuses import (
 	CLOSED_LOST,
 	CLOSED_WON,
+	CONTACTED,
+	EMAIL_SENT,
 	FIRST_MEETING,
 	MEETING_SCHEDULED,
 	NEGOTIATION,
@@ -53,6 +56,7 @@ BDE = "lp.bde@tbosmart.test"
 BDE2 = "lp.bde2@tbosmart.test"
 BDM = "lp.bdm@tbosmart.test"
 HEAD = "lp.head@tbosmart.test"
+HUB = "lp.hub@tbosmart.test"
 OWNERS = (BDE, BDE2, BDM, HEAD)
 
 
@@ -66,6 +70,7 @@ class LeadPipelineTestCase(FrappeTestCase):
 			(BDE2, ["Sales User"]),
 			(BDM, ["Sales User", "Business Development Manager"]),
 			(HEAD, ["Sales User", "Sales & Marketing Head"]),
+			(HUB, ["System Manager", "Hub Integration"]),
 		):
 			make_user(user, roles)
 		frappe.db.set_value("User", BDE, "mobile_no", "+91 98470 00021")
@@ -130,6 +135,20 @@ class TestStatuses(LeadPipelineTestCase):
 		self.assertEqual(result["lost_reason"], "Budget went elsewhere")
 		self.assertEqual(
 			frappe.db.get_value("Lead", lead, ["tbo_stage", "tbo_lost_reason"]), (CLOSED_LOST, "Other")
+		)
+
+	def test_an_email_moves_a_new_lead_to_email_sent(self):
+		fresh, called, whatsapp = (make_lead(BDE, name) for name in ("Mailed", "Called before", "Texted"))
+		change_lead_stage(called, CONTACTED)
+		frappe.set_user(HUB)
+		for lead in (fresh, called):
+			hub.log_message_sent(lead, "email", "Our brochure", acting_user=BDE)
+		# a WhatsApp is not a mail
+		hub.log_message_sent(whatsapp, "whatsapp", "Hello", acting_user=BDE)
+		stages = [frappe.db.get_value("Lead", lead, "tbo_stage") for lead in (fresh, called, whatsapp)]
+		self.assertEqual(stages, [EMAIL_SENT, CONTACTED, NEW_LEAD])
+		self.assertIn(
+			EMAIL_SENT, frappe.get_all("TBO Stage Change", filters={"parent": fresh}, pluck="stage")
 		)
 
 	def test_moves_only_forward(self):

@@ -13,6 +13,7 @@ from frappe.utils import cint, date_diff, getdate, now_datetime
 from tbo_smart import ai, lead_source
 from tbo_smart.lead_pipeline.statuses import (
 	CONTACTED,
+	EMAIL_SENT,
 	FIRST_MEETING,
 	FOLLOW_UP_REQUIRED,
 	MEETING_SCHEDULED,
@@ -40,6 +41,7 @@ STATUS_POINTS = {
 	NEW_LEAD: 10,
 	CONTACTED: 18,
 	NOT_RESPONDING: 12,
+	EMAIL_SENT: 12,
 	FOLLOW_UP_REQUIRED: 16,
 	OLD_FOLLOW_UP: 14,
 	POSITIVE: 22,
@@ -202,6 +204,7 @@ def status_positions() -> dict:
 	positions = {name: position for position, name in enumerate(STATUS_NAMES, start=1)}
 	# a call that went unanswered and the one that got through are the same step, not a move back
 	positions[NOT_RESPONDING] = positions[CONTACTED]
+	positions[EMAIL_SENT] = positions[CONTACTED]
 	return positions
 
 

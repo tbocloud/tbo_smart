@@ -27,6 +27,7 @@ from tbo_smart.lead_pipeline import (
 	rate_card,
 	require_quotations,
 	setting,
+	transitions,
 )
 from tbo_smart.lead_pipeline.analysis import LeadAnalysis
 from tbo_smart.lead_pipeline.business import build_business, can_view_business
@@ -1296,6 +1297,8 @@ def log_message_sent(name: str, channel: str, text: str, acting_user: str | None
 			frappe.throw(_("Write the message first."))
 		frappe.has_permission("Lead", "read", name, throw=True)
 		event = add_log("Lead", name, channel, text)
+		if channel == "email":
+			transitions.email_sent(name)
 		return {
 			"kind": "activity",
 			"at": event.starts_on,

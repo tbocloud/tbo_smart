@@ -76,7 +76,7 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 | `apply_ai_stage` | POST | `name`, `acting_user` | as `get_lead`: moved to the suggested stage as the acting user |
 | `dismiss_ai_stage` | POST | `name`, `acting_user` | LeadAI, without the stage suggestion |
 | `draft_lead_message` | POST | `name`, `channel` (`whatsapp` / `email`), `language` (`en` / `ml`, WhatsApp), `acting_user` | `{channel, subject, text, to?, url?}`: nothing is sent |
-| `log_message_sent` | POST | `name`, `channel`, `text`, `acting_user` | the new timeline `Item` (an activity by the acting user) |
+| `log_message_sent` | POST | `name`, `channel`, `text`, `acting_user` | the new timeline `Item` (an activity by the acting user); channel email moves a New Lead to Email Sent (lead-pipeline.md §2) |
 | `get_my_calls` | GET | `acting_user` | MyCalls (§2.13) |
 | `get_member_calls` | GET | `user`, `acting_user` | MyCalls of `user`, read-only (no actions) + `member` {user, full_name} + `called` [Call + outcome, called_at, note]; planners and viewers of their department only (call-batches.md §11) |
 | `set_calling_focus` | POST | `department?`, `product?`, `district?`, `acting_user` | `{focus, label, message, next_batch}` (§2.21) |
