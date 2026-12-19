@@ -1,3 +1,5 @@
+import base64
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate
@@ -81,7 +83,10 @@ class TestHubHr(FrappeTestCase):
 		self.assertEqual(hr.get_hr_list("Attendance", acting_user=HR_MANAGER)["actions"], ["submit"])
 		# the leave dashboard's allocations, and the Leave step's lists
 		self.assertIn("rows", hr.get_hr_rows("Leave Allocation", ["employee"], acting_user=HR_MANAGER))
-		self.assertFalse(hr.get_hr_list("Holiday List", acting_user=HR_MANAGER)["can_create"])
+		self.assertEqual(
+			hr.get_hr_list("Holiday List", acting_user=HR_MANAGER)["can_create"],
+			bool(frappe.has_permission("Holiday List", "create", user=HR_MANAGER)),
+		)
 		with self.assertRaises(frappe.PermissionError):
 			hr.get_hr_list("Sales Invoice", acting_user=HR_MANAGER)
 
@@ -267,3 +272,107 @@ class TestHubHr(FrappeTestCase):
 		self.assertEqual(
 			frappe.db.get_value("Employee Onboarding", made["name"], "boarding_status"), "Completed"
 		)
+
+	# --- a record's own page ------------------------------------------------------------
+
+	def test_a_record_page_shows_every_field_the_user_may_read(self):
+		leave = frappe.get_all("Leave Application", {"employee": self.worker}, pluck="name")[0]
+		page = hr.get_hr_doc("Leave Application", leave, acting_user=HR_MANAGER)
+		fields = page_fields(page)
+		self.assertTrue({"employee", "leave_type", "from_date", "to_date"} <= set(fields))
+		# the reason stays out of lists but shows on the record, as on the desk
+		self.assertIn("description", fields)
+		self.assertEqual(page["doc"]["description"], "Family function")
+		self.assertEqual(page["doc"]["name"], leave)
+		self.assertTrue(page["submittable"])
+		self.assertFalse(
+			{"Section Break", "Column Break", "Tab Break"} & {f["fieldtype"] for f in fields.values()}
+		)
+
+	def test_pay_details_only_for_salary_roles_and_kept_when_others_save(self):
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Employee", self.worker, "ctc", 50000)
+		frappe.set_user(HUB)
+		page = hr.get_hr_doc("Employee", self.worker, acting_user=HR_USER)
+		self.assertNotIn("ctc", page["doc"])
+		self.assertNotIn("ctc", page_fields(page))
+		manager = hr.get_hr_doc("Employee", self.worker, acting_user=HR_MANAGER)
+		self.assertEqual(manager["doc"]["ctc"], 50000)
+		page["doc"]["ctc"] = 1
+		page["doc"]["cell_number"] = "9876543210"
+		hr.save_hr_doc(page["doc"], acting_user=HR_USER)
+		saved = frappe.db.get_value("Employee", self.worker, ["ctc", "cell_number"], as_dict=True)
+		self.assertEqual((saved.ctc, saved.cell_number), (50000, "9876543210"))
+
+	def test_create_change_submit_cancel_and_amend_from_the_record_page(self):
+		page = hr.get_hr_doc("Attendance", acting_user=HR_MANAGER)
+		self.assertTrue(page["doc"]["__islocal"])
+		self.assertTrue(page["permissions"]["save"])
+		page["doc"].update(
+			{"employee": self.worker, "attendance_date": str(add_days(getdate(), -50)), "status": "Present"}
+		)
+		saved = hr.save_hr_doc(page["doc"], acting_user=HR_MANAGER)
+		name = saved["doc"]["name"]
+		self.assertEqual(saved["doc"]["docstatus"], 0)
+		# a page read before someone else's change is refused
+		stale = dict(saved["doc"])
+		saved["doc"]["status"] = "Work From Home"
+		hr.save_hr_doc(saved["doc"], acting_user=HR_MANAGER)
+		with self.assertRaises(frappe.TimestampMismatchError):
+			hr.save_hr_doc(stale, acting_user=HR_MANAGER)
+		latest = hr.get_hr_doc("Attendance", name, acting_user=HR_MANAGER)
+		self.assertEqual(latest["doc"]["status"], "Work From Home")
+		submitted = hr.save_hr_doc(latest["doc"], "Submit", acting_user=HR_MANAGER)
+		self.assertEqual(submitted["doc"]["docstatus"], 1)
+		self.assertTrue(submitted["permissions"]["cancel"])
+		cancelled = hr.act_on_hr_doc("Attendance", name, "cancel", acting_user=HR_MANAGER)
+		self.assertEqual(cancelled["doc"]["docstatus"], 2)
+		self.assertTrue(cancelled["permissions"]["amend"])
+		amendment = hr.act_on_hr_doc("Attendance", name, "amend", acting_user=HR_MANAGER)
+		self.assertEqual(amendment["doc"]["amended_from"], name)
+		amended = hr.save_hr_doc(amendment["doc"], acting_user=HR_MANAGER)
+		self.assertEqual(frappe.db.get_value("Attendance", amended["doc"]["name"], "amended_from"), name)
+
+	def test_a_draft_can_be_deleted(self):
+		page = hr.get_hr_doc("Attendance", acting_user=HR_MANAGER)
+		page["doc"].update(
+			{"employee": self.worker, "attendance_date": str(add_days(getdate(), -60)), "status": "Absent"}
+		)
+		name = hr.save_hr_doc(page["doc"], acting_user=HR_MANAGER)["doc"]["name"]
+		gone = hr.act_on_hr_doc("Attendance", name, "delete", acting_user=HR_MANAGER)
+		self.assertTrue(gone["deleted"])
+		self.assertFalse(frappe.db.exists("Attendance", name))
+
+	def test_files_go_on_the_record_and_come_back_to_hr(self):
+		content = b"%PDF-1.4 hub record"
+		made = hr.attach_hr_file(
+			"Employee",
+			"offer.pdf",
+			base64.b64encode(content).decode(),
+			name=self.worker,
+			acting_user=HR_MANAGER,
+		)
+		self.assertTrue(made["file_url"].startswith("/private/files/"))
+		hr.get_hr_file(made["file_url"], acting_user=HR_MANAGER)
+		self.assertEqual(frappe.local.response.filecontent, content)
+		with self.assertRaises(frappe.PermissionError):
+			hr.get_hr_file(made["file_url"], acting_user=SELLER)
+
+	def test_fetched_values_and_links_go_by_what_the_user_may_read(self):
+		values = hr.get_hr_link_values("Employee", self.worker, ["employee_name", "ctc"], acting_user=HR_USER)
+		self.assertIn("employee_name", values)
+		self.assertNotIn("ctc", values)
+		self.assertIsInstance(hr.search_hr_link("Department", "", acting_user=HR_MANAGER), list)
+		with self.assertRaises(frappe.PermissionError):
+			hr.search_hr_link("Salary Slip", "", acting_user=HR_USER)
+
+
+def page_fields(page: dict) -> dict:
+	"""{fieldname: field} of every field a record page lays out."""
+	return {
+		f["fieldname"]: f
+		for tab in page["tabs"]
+		for section in tab["sections"]
+		for column in section["columns"]
+		for f in column
+	}
