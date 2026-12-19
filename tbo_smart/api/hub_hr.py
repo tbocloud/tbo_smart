@@ -93,7 +93,14 @@ SETUP_DOCTYPES = {
 	"Leave Type",
 	"Shift Type",
 	"Expense Claim Type",
+	"Interview Round",
+	"Job Applicant Source",
+	"Grievance Type",
+	"Purpose of Travel",
 	"Skill",
+	"Shift Location",
+	"Branch",
+	"Employee Grade",
 }
 # a Link field offering only the records that fit what the form already holds, as the desk's
 # own form does: {(doctype, fieldname): {target field: value, or {"field": form fieldname}}}
@@ -136,8 +143,102 @@ DONE_ACTIONS = {
 	},
 }
 DONE_ACTION_FIELDS = {"Employee Onboarding": ["employee", "boarding_status"]}
-# salaries: only for the roles that may read them (hub_reports.SALARY_ROLES)
-PAY_DOCTYPES = {"Salary Slip", "Additional Salary", "Salary Structure Assignment"}
+# the rest of HRMS the hub's record pages and lists reach (v1.44): the employee journey's
+# other records and the setup they rest on
+MORE_DOCTYPES = {
+	# hire
+	"Staffing Plan",
+	"Employee Referral",
+	"Interview Feedback",
+	"Appointment Letter",
+	"Interview Round",
+	"Job Applicant Source",
+	"Job Offer Term Template",
+	"Offer Term",
+	"Appointment Letter Template",
+	"Employee Onboarding Template",
+	# employees
+	"Employee Promotion",
+	"Employee Transfer",
+	"Employee Skill Map",
+	"Department",
+	"Designation",
+	"Branch",
+	"Employee Grade",
+	"Employment Type",
+	"Employee Group",
+	"Skill",
+	"Identification Document Type",
+	"Employee Health Insurance",
+	# attendance and shifts
+	"Employee Checkin",
+	"Attendance Request",
+	"Shift Assignment",
+	"Shift Schedule",
+	"Shift Schedule Assignment",
+	"Shift Type",
+	"Shift Location",
+	# leave
+	"Leave Policy Assignment",
+	"Leave Type",
+	"Leave Period",
+	"Leave Block List",
+	# grow
+	"Appraisal Template",
+	"KRA",
+	"Employee Feedback Criteria",
+	"Training Program",
+	"Training Event",
+	"Training Feedback",
+	"Training Result",
+	"Grievance Type",
+	# expenses
+	"Vehicle Log",
+	"Purpose of Travel",
+	"Vehicle Service Item",
+	"Expense Claim Type",
+	# exit
+	"Exit Interview",
+	"Gratuity",
+	"Employee Separation Template",
+	"Gratuity Rule",
+	# payroll
+	"Payroll Entry",
+	"Salary Structure",
+	"Employee Incentive",
+	"Retention Bonus",
+	"Employee Benefit Application",
+	"Employee Benefit Claim",
+	"Employee Tax Exemption Declaration",
+	"Employee Tax Exemption Proof Submission",
+	"Employee Other Income",
+	"Salary Withholding",
+	"Salary Component",
+	"Payroll Period",
+	"Income Tax Slab",
+	"Employee Tax Exemption Category",
+	"Employee Tax Exemption Sub Category",
+}
+# salaries and pay: only for the roles that may read them (hub_reports.SALARY_ROLES)
+PAY_DOCTYPES = {
+	"Salary Slip",
+	"Additional Salary",
+	"Salary Structure Assignment",
+	"Payroll Entry",
+	"Salary Structure",
+	"Salary Component",
+	"Employee Incentive",
+	"Retention Bonus",
+	"Employee Benefit Application",
+	"Employee Benefit Claim",
+	"Employee Tax Exemption Declaration",
+	"Employee Tax Exemption Proof Submission",
+	"Employee Other Income",
+	"Salary Withholding",
+	"Income Tax Slab",
+	"Gratuity",
+	"Gratuity Rule",
+}
 # kept out of the hub's lists, dashboards and the older create form, whoever asks: reasons,
 # grievance details, bank and pay details (a record's own page shows the text ones to whoever
 # may read them on the desk, and PAY_FIELDS only to SALARY_ROLES)
@@ -164,7 +265,22 @@ PAY_FIELDS = {
 }
 # every doctype the hub opens as a record (its record page): read, edited and acted on as the
 # acting user's own permissions allow
-RECORD_DOCTYPES = READ_DOCTYPES | CREATE_DOCTYPES | SETUP_DOCTYPES
+RECORD_DOCTYPES = READ_DOCTYPES | CREATE_DOCTYPES | SETUP_DOCTYPES | MORE_DOCTYPES
+# the desk form's buttons a record page offers, each a method of the record taking no
+# arguments: {doctype: {method: (label, docstatus it shows in, permission it needs)}}
+DOC_METHODS = {
+	"Payroll Entry": {
+		"fill_employee_details": ("Get Employees", 0, "write"),
+		"create_salary_slips": ("Create Salary Slips", 1, "submit"),
+		"submit_salary_slips": ("Submit Salary Slips", 1, "submit"),
+	},
+	"Appraisal Cycle": {
+		"set_employees": ("Get Employees", 0, "write"),
+		"create_appraisals": ("Create Appraisals", 0, "write"),
+		"complete_cycle": ("Complete Cycle", 0, "write"),
+	},
+	"Shift Type": {"process_auto_attendance": ("Mark Attendance", 0, "write")},
+}
 # what only arranges the desk's form
 BREAK_TYPES = {"Tab Break", "Section Break", "Column Break"}
 # what the record page leaves out: it needs the desk's own scripts, or has nothing to fill
@@ -611,7 +727,7 @@ def act_on_hr_record(
 	takes the status, then is submitted; anything else is submitted. A rejection needs a reason.
 	Returns {doctype, name, docstatus}."""
 	with acting_as(acting_user, HR_ROLES):
-		allow(doctype, CREATE_DOCTYPES | READ_DOCTYPES)
+		allow(doctype, RECORD_DOCTYPES)
 		if action == "complete" and doctype == "Employee Onboarding":
 			return complete_onboarding(name)
 		if action not in ("approve", "reject", "submit"):
@@ -705,6 +821,7 @@ def record(doc) -> dict:
 		"title_field": meta.title_field if meta.title_field and meta.has_field(meta.title_field) else None,
 		"permissions": permissions(doc, meta),
 		"workflow": workflow_of(doc),
+		"methods": methods_of(doc),
 		"tabs": layout(meta, pay, creatable),
 		"children": {
 			table.options: row_fields(doc, table, pay, creatable) for table in meta.get_table_fields()
@@ -848,6 +965,17 @@ def permissions(doc, meta) -> dict:
 		"amend": doc.docstatus == 2 and may("amend"),
 		"delete": not new and doc.docstatus != 1 and may("delete"),
 	}
+
+
+def methods_of(doc) -> list[dict]:
+	"""[{method, label}]: the desk form's buttons (DOC_METHODS) open to the acting user now."""
+	if doc.is_new():
+		return []
+	return [
+		{"method": method, "label": _(label)}
+		for method, (label, docstatus, ptype) in DOC_METHODS.get(doc.doctype, {}).items()
+		if doc.docstatus == docstatus and frappe.has_permission(doc.doctype, ptype, doc=doc)
+	]
 
 
 def workflow_of(doc) -> dict | None:
@@ -1088,3 +1216,27 @@ def get_hr_file(file_url: str, acting_user: str | None = None) -> None:
 	frappe.local.response.content_type = TYPES.get(extension, "application/octet-stream")
 	frappe.local.response.display_content_as = "attachment"
 	frappe.local.response.type = "download"
+
+
+@frappe.whitelist(methods=["POST"])
+def run_hr_doc_method(doctype: str, name: str, doc_method: str, acting_user: str | None = None) -> dict:
+	"""Press one of the desk form's buttons (DOC_METHODS: a payroll entry's Get Employees, Create
+	and Submit Salary Slips; an appraisal cycle's Get Employees, Create Appraisals and Complete
+	Cycle; a shift type's Mark Attendance) as the acting user: record() of the record after, with
+	`message` what HRMS said (a long run may go on in the background)."""
+	with acting_as(acting_user, HR_ROLES):
+		allow(doctype, RECORD_DOCTYPES)
+		label, docstatus, ptype = DOC_METHODS.get(doctype, {}).get(doc_method) or (None, None, None)
+		if not label:
+			frappe.throw(_("{0} has no {1} here.").format(_(doctype), doc_method), frappe.PermissionError)
+		label = _(label)
+		doc = frappe.get_doc(doctype, name)
+		doc.check_permission(ptype)
+		if doc.docstatus != docstatus:
+			frappe.throw(_("{0} isn't open to {1} now.").format(label, name))
+		frappe.clear_messages()
+		getattr(doc, doc_method)()
+		said = [frappe.utils.strip_html(m.get("message", "")) for m in frappe.get_message_log()]
+		answer = record(frappe.get_doc(doctype, name))
+		answer["message"] = " ".join(m for m in said if m) or None
+		return answer

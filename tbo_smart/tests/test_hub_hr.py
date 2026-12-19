@@ -366,6 +366,34 @@ class TestHubHr(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			hr.search_hr_link("Salary Slip", "", acting_user=HR_USER)
 
+	# --- the rest of HRMS (v1.44) --------------------------------------------------------
+
+	def test_every_hr_doctype_opens_as_a_new_record(self):
+		for doctype in sorted(hr.MORE_DOCTYPES - hr.PAY_DOCTYPES):
+			if not frappe.db.exists("DocType", doctype):
+				continue
+			if not frappe.has_permission(doctype, "create", user=HR_MANAGER):
+				continue
+			with self.subTest(doctype=doctype):
+				page = hr.get_hr_doc(doctype, acting_user=HR_MANAGER)
+				self.assertTrue(page["doc"]["__islocal"])
+				self.assertTrue(page_fields(page))
+				self.assertEqual(page["methods"], [])
+
+	def test_payroll_records_are_for_salary_roles(self):
+		with self.assertRaises(frappe.PermissionError):
+			hr.get_hr_doc("Payroll Entry", acting_user=HR_USER)
+		with self.assertRaises(frappe.PermissionError):
+			hr.get_hr_list("Salary Structure", acting_user=HR_USER)
+		self.assertTrue(hr.get_hr_doc("Payroll Entry", acting_user=HR_MANAGER)["doc"]["__islocal"])
+
+	def test_only_the_desk_buttons_listed_can_be_pressed(self):
+		leave = frappe.get_all("Leave Application", {"employee": self.worker}, pluck="name")[0]
+		with self.assertRaises(frappe.PermissionError):
+			hr.run_hr_doc_method("Leave Application", leave, "on_submit", acting_user=HR_MANAGER)
+		with self.assertRaises(frappe.PermissionError):
+			hr.run_hr_doc_method("Payroll Entry", "anything", "fill_employee_details", acting_user=HR_USER)
+
 
 def page_fields(page: dict) -> dict:
 	"""{fieldname: field} of every field a record page lays out."""

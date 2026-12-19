@@ -1314,8 +1314,11 @@ The hub's HR section (the employee journey: hire, work, grow, pay and exit) read
 HR's work here. The acting user must hold an HR role (`hub_reports.HR_ROLES`: HR Manager, HR
 User, System Manager; `acting_as(acting_user, HR_ROLES)`); within that their own permissions
 and HRMS's validations apply, as on the desk. Only the module's HR doctypes are reachable
-(`READ_DOCTYPES` to read, `CREATE_DOCTYPES` to create and act on); Salary Slip, Additional
-Salary and Salary Structure Assignment only for HR Manager / System Manager. Leave reasons,
+(`READ_DOCTYPES` to read, `CREATE_DOCTYPES` to create and act on, and on a record's page every
+one of `RECORD_DOCTYPES`, which adds `MORE_DOCTYPES`); the salary and payroll doctypes
+(`PAY_DOCTYPES`: Salary Slip, Additional Salary, Salary Structure Assignment, Payroll Entry,
+Salary Structure, Salary Component, incentives, bonuses, benefits, tax exemptions, other
+income, salary withholding, income tax slabs, Gratuity) only for HR Manager / System Manager. Leave reasons,
 grievance details and bank and pay details (`PRIVATE_FIELDS`) stay out of lists, dashboards and
 `get_hr_form`; a record's own page (`get_hr_doc`, below) shows the text ones to whoever may read
 them on the desk, and pay and bank details (`PAY_FIELDS`: CTC, salary currency and mode, bank,
@@ -1424,6 +1427,14 @@ record and can be created from its list where the user has create permission.
   File of at most 10 MB for a record's Attach field, attached to `name` (with write permission)
   or, for a record not saved yet (with create permission), unattached until it is saved with the
   file's URL, as the desk's uploader does: `{file_url, file_name}`.
+- **`run_hr_doc_method(doctype, name, doc_method)`** (POST): presses one of the desk form's buttons
+  the hub offers (`DOC_METHODS`, each a method of the record taking no arguments): a Payroll
+  Entry's Get Employees (draft), Create Salary Slips and Submit Salary Slips (submitted); an
+  Appraisal Cycle's Get Employees, Create Appraisals and Complete Cycle; a Shift Type's Mark
+  Attendance. Needs the permission each names (write or submit) and the record in the right
+  state; any other method is refused (403). Returns `get_hr_doc`'s answer for the record after,
+  with `message`: what HRMS said, as text (a long run may go on in the background). `get_hr_doc`
+  lists the buttons open to the user now as `methods: [{method, label}]`.
 - **`get_hr_file(file_url)`** (GET): the file itself (a download, not JSON), when the user may
   read it on the desk and it belongs to a record the hub reaches (or to none).
 
@@ -1508,6 +1519,16 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.44 (2026-12-19):** the rest of HRMS from the hub (§2.39): every HR doctype of HRMS v15
+  but system ones (`MORE_DOCTYPES`: staffing plans, referrals, interview feedback, appointment
+  letters, promotions, transfers, skills, check-ins, shift schedules, leave policy assignments,
+  appraisal templates, training, vehicle logs, exit interviews, gratuity, payroll entries,
+  salary structures, incentives, retention bonuses, benefits, tax exemptions, other income,
+  salary withholding and their setup records) opens, lists and is created and acted on as the
+  user's permissions allow; the payroll ones and Gratuity only for HR Manager / System Manager
+  (`PAY_DOCTYPES`). `run_hr_doc_method` presses the desk buttons those need (payroll entry,
+  appraisal cycle, shift type). More setup records can be made on the spot from a Link field.
 
 - **v1.43 (2026-12-19):** HR records from the hub as on the desk (§2.39): `get_hr_doc` lays out
   any HR record with every field the user may read (tabs, sections, tables, conditions),
