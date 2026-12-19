@@ -47,21 +47,30 @@ names them in this one module.
 | 1 | New Lead | Open | yes | 10 |
 | 2 | Contacted | Ongoing | yes | 18 |
 | 3 | Not Responding | Ongoing | yes | 12 |
-| 4 | Meeting Scheduled | Ongoing | yes | 24 |
-| 5 | First Meeting Completed | Ongoing | yes | 26 |
-| 6 | Second Meeting Completed | Ongoing | yes | 28 |
-| 7 | Third Meeting Completed | Ongoing | yes | 30 |
-| 8 | Proposal Sent | Ongoing | yes | 32 |
-| 9 | Negotiation | Ongoing | yes | 34 |
-| 10 | Positive / Interested | Ongoing | yes | 22 |
-| 11 | Follow-up Required | Ongoing | yes | 16 |
-| 12 | Old Follow-up | Ongoing | yes | 14 |
-| 13 | On Hold | On Hold | yes | 4 |
-| 14 | Closed – Won | Won | no | 0 (closed) |
-| 15 | Closed – Lost | Lost | no | 0 (closed) |
-| 16 | Not Interested | Lost | no | 0 (closed) |
-| 17 | Wrong Number | Lost | no | 0 (closed) |
-| 18 | Small Business | Lost | no | 0 (closed) |
+| 4 | Email Sent | Ongoing | yes | 12 |
+| 5 | Meeting Scheduled | Ongoing | yes | 24 |
+| 6 | First Meeting Completed | Ongoing | yes | 26 |
+| 7 | Second Meeting Completed | Ongoing | yes | 28 |
+| 8 | Third Meeting Completed | Ongoing | yes | 30 |
+| 9 | Proposal Sent | Ongoing | yes | 32 |
+| 10 | Negotiation | Ongoing | yes | 34 |
+| 11 | Positive / Interested | Ongoing | yes | 22 |
+| 12 | Follow-up Required | Ongoing | yes | 16 |
+| 13 | Old Follow-up | Ongoing | yes | 14 |
+| 14 | On Hold | On Hold | yes | 4 |
+| 15 | Closed – Won | Won | no | 0 (closed) |
+| 16 | Closed – Lost | Lost | no | 0 (closed) |
+| 17 | Not Interested | Lost | no | 0 (closed) |
+| 18 | Wrong Number | Lost | no | 0 (closed) |
+| 19 | Small Business | Lost | no | 0 (closed) |
+
+- **Email Sent** (2026-12-19): a mail went to the lead and it hasn't answered yet. A New Lead
+  moves here by itself when an email is logged on it from the hub (`log_message_sent` with
+  channel email: the Leads page's Send mail, and an AI draft sent from the person's own mail;
+  `transitions.email_sent`); a lead already further along keeps its stage, as every automatic
+  move only goes forward. It ranks with Contacted and Not Responding: a call moves it on like
+  them (§2.3), the funnel doesn't count it as contacted, and scoring treats it like Not
+  Responding (12 points, a move to Contacted is sideways). It can also be set by hand.
 
 - **Old Follow-up** (2026-12-01): a follow-up that has gone on a long time, set by hand. It is
   worked like Follow-up Required (open, scored, on Call today and the follow-ups) and scores a
@@ -118,9 +127,10 @@ names them in this one module.
 | A meeting is scheduled | Meeting Scheduled |
 | The MOM of the 1st / 2nd / 3rd meeting is submitted | First / Second / Third Meeting Completed |
 | A quotation is sent / under negotiation / accepted (§9.3) | Proposal Sent / Negotiation / Closed – Won |
+| An email is logged on a New Lead from the hub (`log_message_sent`, channel email) | Email Sent |
 
 - An automatic move only goes **forward** along `PROGRESS` and never touches a closed lead.
-  Contacted, Not Responding, Positive / Interested, Follow-up Required, Old Follow-up and On Hold rank together before the
+  Contacted, Not Responding, Email Sent, Positive / Interested, Follow-up Required, Old Follow-up and On Hold rank together before the
   first meeting. So a status someone set by hand (say Negotiation) is never pulled back by a
   later meeting; Additional meetings (4th and later) move nothing.
 - **Manual changes** are always allowed, from the lead page, the MOM dialog or the app.
@@ -146,8 +156,8 @@ callback_at)`: the hub's Log call (`log_call`), a call batch outcome and the bat
 MyOperator call (outgoing, or incoming and answered). It keeps **`tbo_last_call_result`**
 (Select: Connected, Not answered, Busy, Call back, Not interested, Wrong number) and
 **`tbo_last_call_on`** on the lead, and moves the stage (with the pipeline on): Not answered or
-Busy takes New Lead, Contacted or Not Responding to Not Responding; Connected takes New Lead or
-Not Responding to Contacted; Call back takes New Lead, Contacted or Not Responding to
+Busy takes New Lead, Contacted, Not Responding or Email Sent to Not Responding; Connected takes New Lead,
+Not Responding or Email Sent to Contacted; Call back takes New Lead, Contacted, Not Responding or Email Sent to
 Follow-up Required and makes the follow-up for `callback_at`; Not interested and Wrong number
 take any stage before the first meeting to Not Interested / Wrong Number. A lead further along,
 or closed, keeps its stage. A call older than the last one changes nothing. MyOperator's

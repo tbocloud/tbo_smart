@@ -13,6 +13,7 @@ from tbo_smart.lead_pipeline import pipeline_enabled
 from tbo_smart.lead_pipeline.lead_category import as_list
 from tbo_smart.lead_pipeline.statuses import (
 	CONTACTED,
+	EMAIL_SENT,
 	FOLLOW_UP_REQUIRED,
 	NEW_LEAD,
 	NOT_INTERESTED,
@@ -49,11 +50,11 @@ RESULT_OF = {
 }
 # outcome -> (stage it sets, stages it may move the lead out of). A lead at a meeting or later is
 # left where it is: the BD closes it by hand with a reason.
-EARLY = (NEW_LEAD, CONTACTED, NOT_RESPONDING)
+EARLY = (NEW_LEAD, CONTACTED, NOT_RESPONDING, EMAIL_SENT)
 MOVES = {
 	NOT_ANSWERED: (NOT_RESPONDING, EARLY),
 	BUSY: (NOT_RESPONDING, EARLY),
-	CONNECTED: (CONTACTED, (NEW_LEAD, NOT_RESPONDING)),
+	CONNECTED: (CONTACTED, (NEW_LEAD, NOT_RESPONDING, EMAIL_SENT)),
 	CALL_BACK: (FOLLOW_UP_REQUIRED, EARLY),
 	DECLINED: (NOT_INTERESTED, None),
 	INVALID: (WRONG_NUMBER, None),

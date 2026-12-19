@@ -9,6 +9,7 @@ here only.
 NEW_LEAD = "New Lead"
 CONTACTED = "Contacted"
 NOT_RESPONDING = "Not Responding"
+EMAIL_SENT = "Email Sent"
 MEETING_SCHEDULED = "Meeting Scheduled"
 FIRST_MEETING = "First Meeting Completed"
 SECOND_MEETING = "Second Meeting Completed"
@@ -31,6 +32,8 @@ STATUSES = (
 	(CONTACTED, "Ongoing", "blue"),
 	# called but not answered, busy or switched off: call again
 	(NOT_RESPONDING, "Ongoing", "orange"),
+	# mailed from the hub, no answer yet
+	(EMAIL_SENT, "Ongoing", "blue"),
 	(MEETING_SCHEDULED, "Ongoing", "cyan"),
 	(FIRST_MEETING, "Ongoing", "teal"),
 	(SECOND_MEETING, "Ongoing", "teal"),
@@ -66,13 +69,14 @@ AUTO_LOST_REASONS = {
 MEETING_COMPLETED = {1: FIRST_MEETING, 2: SECOND_MEETING, 3: THIRD_MEETING}
 
 # How far along the pipeline a status is, for the automatic moves: they only ever go forward.
-# Side statuses (Contacted, Not Responding, Positive / Interested, Follow-up Required, Old
+# Side statuses (Contacted, Not Responding, Email Sent, Positive / Interested, Follow-up Required, Old
 # Follow-up, On Hold)
 # sit together before the first meeting, so scheduling one moves any of them on.
 PROGRESS = {
 	NEW_LEAD: 0,
 	CONTACTED: 1,
 	NOT_RESPONDING: 1,
+	EMAIL_SENT: 1,
 	POSITIVE: 1,
 	FOLLOW_UP_REQUIRED: 1,
 	OLD_FOLLOW_UP: 1,

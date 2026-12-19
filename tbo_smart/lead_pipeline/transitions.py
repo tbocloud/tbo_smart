@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 
 from tbo_smart.lead_pipeline import pipeline_enabled
-from tbo_smart.lead_pipeline.statuses import PROGRESS, is_closed
+from tbo_smart.lead_pipeline.statuses import EMAIL_SENT, PROGRESS, is_closed
 from tbo_smart.sales.stages import system_save
 
 
@@ -34,6 +34,11 @@ def advance_lead(lead: str, target: str, reason: str) -> bool:
 		return False
 	set_lead_status(lead, target, reason)
 	return True
+
+
+def email_sent(lead: str) -> bool:
+	"""A mail went to the lead: a New Lead becomes Email Sent; a lead further along keeps its stage."""
+	return advance_lead(lead, EMAIL_SENT, _("email sent"))
 
 
 def set_lead_status(lead: str, status: str, reason: str) -> None:

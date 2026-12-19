@@ -31,6 +31,7 @@ from tbo_smart.lead_pipeline.proposals import DOCTYPE as PROPOSAL
 from tbo_smart.lead_pipeline.statuses import (
 	CLOSED_WON,
 	CONTACTED,
+	EMAIL_SENT,
 	FIRST_MEETING,
 	FOLLOW_UP_REQUIRED,
 	NOT_RESPONDING,
@@ -614,8 +615,8 @@ class LeadOverview(PipelineDashboard):
 				.select(Log.parent, Log.stage)
 				.where((Log.parenttype == "Lead") & Log.parent.isin(list(created)))
 			).run():
-				# a call nobody answered is not a lead contacted
-				reached = 0 if stage == NOT_RESPONDING else PROGRESS.get(stage, 0)
+				# a call nobody answered, or a mail not yet answered, is not a lead contacted
+				reached = 0 if stage in (NOT_RESPONDING, EMAIL_SENT) else PROGRESS.get(stage, 0)
 				furthest[lead] = max(furthest[lead], reached)
 		total = len(created)
 		return [
