@@ -93,13 +93,15 @@ SETUP_DOCTYPES = {
 	"Leave Type",
 	"Shift Type",
 	"Expense Claim Type",
+	"Skill",
 }
 # a Link field offering only the records that fit what the form already holds, as the desk's
 # own form does: {(doctype, fieldname): {target field: value, or {"field": form fieldname}}}
 LINK_FILTERS = {
 	("Employee Onboarding", "job_offer"): {"job_applicant": {"field": "job_applicant"}, "docstatus": 1},
 }
-# the rows a form fills in itself, as the desk's form does in its grid: {doctype: table fieldname}
+# the rows a form fills in itself, as the desk's form does in its grid, besides every required
+# table (an Interview Type's expected skills): {doctype: table fieldname}
 FORM_TABLES = {"Expense Claim": "expenses"}
 # a row's field the desk's form fills from another of the row as it is typed, left off the form
 # and filled the same way: {(row doctype, fieldname): fieldname it copies}
@@ -107,9 +109,12 @@ ROW_COPIES = {("Expense Claim Detail", "sanctioned_amount"): "amount"}
 # a required field HRMS sets itself as the record is saved, left off the form while it does
 # (a claim's rate is 1, in the company's currency, unless multi-currency claims are on)
 SAVE_FILLED = {
-	("Expense Claim", "exchange_rate"): lambda: not frappe.db.get_single_value(
-		"HR Settings", "enable_multi_currency_expense_claim"
-	),
+	("Expense Claim", "exchange_rate"): lambda: not multi_currency_claims(),
+}
+# a field fetched from another record that the form asks for all the same while this holds:
+# a claim in another currency needs one, and an employee without a salary currency gives none
+ASKED_FETCHED = {
+	("Expense Claim", "currency"): lambda: multi_currency_claims(),
 }
 # a template whose activities the desk copies into the record as it is picked
 BOARDING_TEMPLATES = {
@@ -411,7 +416,7 @@ def form_field(doctype: str, f, blank, creatable: set) -> dict:
 		"label": _(f.label or f.fieldname),
 		"fieldtype": f.fieldtype,
 		"options": f.options,
-		"reqd": cint(f.reqd),
+		"reqd": cint(f.reqd or f.fieldname == naming_field(frappe.get_meta(doctype))),
 		"default": str(value) if value is not None else None,
 		"description": _(f.description) if f.description else None,
 		"can_create": f.fieldtype == "Link" and f.options in creatable,
@@ -434,10 +439,15 @@ def form_table(table, doc, creatable: set) -> dict:
 
 
 def form_tables(meta) -> list:
-	"""The doctype's tables the form fills in (FORM_TABLES)."""
-	fieldname = FORM_TABLES.get(meta.name)
-	table = meta.get_field(fieldname) if fieldname else None
-	return [table] if table and table.fieldtype == "Table" else []
+	"""The doctype's tables the form fills in: the required ones, which the record can't be saved
+	without, and FORM_TABLES; each only when its rows have a field to fill."""
+	return [
+		f
+		for f in meta.fields
+		if f.fieldtype == "Table"
+		and (f.reqd or FORM_TABLES.get(meta.name) == f.fieldname)
+		and form_fields(frappe.get_meta(f.options))
+	]
 
 
 def creatable_setup() -> set:
@@ -447,8 +457,23 @@ def creatable_setup() -> set:
 	}
 
 
+def multi_currency_claims() -> bool:
+	"""Whether expense claims may be in another currency. An HRMS with the exchange rate but
+	before the setting (v16 until Aug 2026) always allows it, so the form asks for the rate."""
+	if not frappe.get_meta("HR Settings").has_field("enable_multi_currency_expense_claim"):
+		return True
+	return bool(frappe.db.get_single_value("HR Settings", "enable_multi_currency_expense_claim"))
+
+
 def named_by_hand(meta) -> bool:
 	return (meta.autoname or "").lower() == "prompt"
+
+
+def naming_field(meta) -> str | None:
+	"""The field a doctype is named by (autoname field:<fieldname>, e.g. an Interview Type's name),
+	which the form asks for first, whatever its own settings."""
+	autoname = meta.autoname or ""
+	return autoname[len("field:") :] if autoname.startswith("field:") else None
 
 
 def mapped_doc(doctype: str, from_doctype: str, from_name: str):
@@ -462,19 +487,21 @@ def mapped_doc(doctype: str, from_doctype: str, from_name: str):
 
 
 def form_fields(meta) -> list:
-	"""The fields a person fills: editable inputs that are required, listed, filtered by or bold;
-	not those filled from another record (fetch_from) or of the row (ROW_COPIES), those HRMS
-	fills as it saves (SAVE_FILLED) or those shown only on a condition."""
+	"""The fields a person fills: editable inputs that are required, listed, filtered by, bold or
+	name the record (naming_field); not those filled from another record (fetch_from, unless
+	ASKED_FETCHED) or of the row (ROW_COPIES), those HRMS fills as it saves (SAVE_FILLED) or those shown only on a
+	condition."""
+	named_by = naming_field(meta)
 	return [
 		f
 		for f in meta.fields
 		if f.fieldtype in INPUT_TYPES
 		and not f.hidden
 		and not f.read_only
-		and not f.fetch_from
+		and (not f.fetch_from or ASKED_FETCHED.get((meta.name, f.fieldname), lambda: False)())
 		and f.fieldname not in PRIVATE_FIELDS | {"naming_series", "amended_from"}
-		and (f.reqd or f.in_list_view or f.in_standard_filter or f.bold)
-		and (f.reqd or not f.depends_on)
+		and (f.reqd or f.in_list_view or f.in_standard_filter or f.bold or f.fieldname == named_by)
+		and (f.reqd or f.fieldname == named_by or not f.depends_on)
 		and (meta.name, f.fieldname) not in ROW_COPIES
 		and not SAVE_FILLED.get((meta.name, f.fieldname), lambda: False)()
 	]
@@ -533,6 +560,8 @@ def create_hr_record(
 	activities, as the desk's form copies them in. Returns {doctype, name, docstatus}."""
 	with acting_as(acting_user, HR_ROLES):
 		allow(doctype, CREATE_DOCTYPES | SETUP_DOCTYPES)
+		if not has(doctype):
+			frappe.throw(_("{0} isn't installed on this site.").format(doctype))
 		values = frappe.parse_json(values) if isinstance(values, str) else values or {}
 		meta = frappe.get_meta(doctype)
 		allowed = {f.fieldname for f in form_fields(meta)}
