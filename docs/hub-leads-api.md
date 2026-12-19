@@ -1352,18 +1352,22 @@ record and can be created from its list where the user has create permission.
   `from_name`, what the desk's Create menu maps from that record (`MAPPERS`: an Employee from its
   Employee Onboarding, through HRMS's `make_employee`, refused until the tasks needed for the
   employee are done). A doctype named by hand (autoname Prompt, e.g. Interview Type, Shift
-  Type) asks its name first as `__newname`. A Link field's `can_create` says its record may be
+  Type on HRMS 15) asks its name first as `__newname`; one named by a field (autoname
+  `field:<fieldname>`: a Skill, an Interview Type on newer HRMS) asks that field, required, though
+  HRMS doesn't mark it so. A Link field's `can_create` says its record may be
   made on the spot (`SETUP_DOCTYPES`: Interview Type, Designation, Employment Type, Leave Type,
-  Shift Type, Expense Claim Type, with create permission); `link_filters` narrow its search to
+  Shift Type, Expense Claim Type, Skill, with create permission); `link_filters` narrow its search to
   what fits the form, as the desk's own query does (`LINK_FILTERS`: an onboarding's Job Offer
   `{job_applicant: {field: "job_applicant"}, docstatus: 1}`, where `{field}` is the form's
   value). `tables: [{fieldname, label, reqd, fields}]` are the rows the form fills in, as the
-  desk's form does in its grid (`FORM_TABLES`: an Expense Claim's `expenses`), each `fields` as
+  desk's form does in its grid: every required table with a field to fill (an Interview Type's
+  expected skills on newer HRMS), and `FORM_TABLES` (an Expense Claim's `expenses`), each `fields` as
   above with the default a new row starts with. Left off the form: a row's field the desk's form
   copies from another as it is typed (`ROW_COPIES`: an expense's Sanctioned Amount from its
   Amount; `create_hr_record` copies it the same way), and a required field HRMS sets itself as
   the record is saved (`SAVE_FILLED`: an Expense Claim's Exchange Rate, 1 in the company's
-  currency, while HR Settings' multi-currency expense claims are off). Without create
+  currency, while HR Settings' multi-currency expense claims are off; while they are on, the
+  claim's Currency is asked too, `ASKED_FETCHED`, though HRMS fetches it from the employee). Without create
   permission: 403.
 - **`search_hr_link(doctype, txt?, filters?)`** (GET; `filters` a JSON object): `[{value,
   label}]`, at most 20 records of any doctype the user may read (as the desk's own link search;
