@@ -411,7 +411,7 @@ Split = {lead, lead_name, company_name, lead_owner, owner_name,
 | `unpriced_sent` | leads sent a proposal in the period without a quotation sent: no value, so not in `proposals_value` |
 | `won`, `won_value` | as the overview: leads won in the period and their worth |
 | `advances` | customer receipts (Payment Entry, Receive, submitted) allocated to the scope's Sales Orders, posted in the period |
-| `invoiced` | Sales Invoices (submitted, returns left out) made from the scope's Sales Orders, posted in the period: each invoice's total (rounded, else grand) in the company currency, an invoice of several orders at the part of its net total on these orders' lines. The hub's *Invoiced value* sales target counts it |
+| `invoiced` | Sales Invoices (submitted, returns left out) posted in the period, made from the scope's Sales Orders or made by hand for the scope's leads (§2.8.1, *Which orders and invoices*): each invoice's total (rounded, else grand) in the company currency, at the part of its net total on the lines counted. The hub's *Invoiced value* sales target counts it |
 | `to_collect`, `overdue`, `by_month` | the splits' outstanding now (not the period): overdue, by due month, later and undated |
 
 **Which documents:** a lead's submitted Sales Orders (through the deal made from it,
@@ -442,8 +442,8 @@ overdue: the client hasn't committed); Upcoming (later, or no date).
 ### 2.8.1 One lead's billing (`lead_pipeline/billing.py`)
 
 `get_lead` answers `billing`, the lead page's Billing card: what was quoted, ordered, invoiced
-and received on the lead, all time, in the company currency. `null` while the lead has neither
-a quotation nor a submitted Sales Order.
+and received on the lead, all time, in the company currency. `null` while the lead has no
+quotation, submitted Sales Order or invoice.
 
 ```
 Billing = {currency, quoted (its latest quotations' total, as `Lead.quoted_amount`),
@@ -453,20 +453,25 @@ Billing = {currency, quoted (its latest quotations' total, as `Lead.quoted_amoun
 
 Invoice = {name, posting_date, due_date, status, amount, outstanding, overdue (the lead's part),
   url (its desk form), customer, net_total, taxes, grand_total (the whole invoice),
-  items: [{item_code, item_name, qty, uom, rate, amount}] (its lines on the lead's orders, net),
+  items: [{item_code, item_name, qty, uom, rate, amount}] (the lead's lines on it, net),
   payments: [{entry (Payment Entry), posting_date, mode, reference_no, amount, advance}]
   (oldest first)}
 ```
 
 - **Which orders and invoices:** the lead's orders as §2.8 finds them (its deal or its
   quotation, `money.orders_of`), and the submitted invoices made from them (`Sales Invoice
-  Item.sales_order`, returns left out). ERPNext keeps no link from an invoice to a quotation,
-  so an invoice not made from one of the lead's orders isn't counted. An invoice of several
-  orders counts at its part on the lead's orders' lines (`share`).
+  Item.sales_order`, returns left out).
+- **Invoices made by hand** (`money.manual_lines`, v1.46): the lines naming no Sales Order of
+  an invoice to the lead's deal (`Sales Invoice.opportunity`) or to the customer made from the
+  lead (`Customer.lead_name`, *From Lead* on the customer). A line made from an order is only
+  ever counted through its order; a line found both ways counts once. ERPNext keeps no link from
+  an invoice to a quotation, so an invoice found none of these ways isn't the lead's: link its
+  customer to the lead (From Lead) or put the deal on it.
+- An invoice counts at its part on the lines counted (`share`).
 - **received:** as §2.8's *Received*, order by order: the larger of the advances and what its
-  invoices have been paid.
+  invoices have been paid; plus what the invoices made by hand have been paid.
 - **outstanding:** what is still owed on the invoices; **overdue** the part past its due date.
-- **An invoice's details** (the hub's invoice dialog): its lines on the lead's orders, its
+- **An invoice's details** (the hub's invoice dialog): the lead's lines on it, its
   totals, and the receipts against it: Payment Entries naming it and advances pulled into it
   (`Sales Invoice Advance`), each receipt once, since ERPNext may move an advance's allocation
   onto the invoice.
@@ -1567,6 +1572,10 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.46 (2026-12-21):** invoices made by hand (§2.8.1): a lead's billing and the money's
+  `invoiced` also count invoices with no Sales Order that are to the lead's deal or to the
+  customer made from the lead (From Lead); the card shows for a lead with only such invoices.
 
 - **v1.45 (2026-12-21):** money invoiced (§2.8.1): `get_lead` answers `billing` (the lead's
   quoted, ordered, invoiced, received, outstanding and overdue amounts and its invoices), and

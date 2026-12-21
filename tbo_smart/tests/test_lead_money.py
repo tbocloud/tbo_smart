@@ -9,12 +9,16 @@ from tbo_smart.lead_pipeline.quotations import ACCEPTED, SENT
 from tbo_smart.test_utils import (
 	age_lead,
 	configure_quotation_approval,
+	deal_customer,
 	delete_owner_lead_records,
 	disable_lead_quotations,
 	disable_proposals,
 	disable_sales_hierarchy,
 	enable_lead_quotations,
 	enable_proposals,
+	make_customer,
+	make_customer_invoice,
+	make_finance_deal,
 	make_invoice_from_order,
 	make_lead,
 	make_outgoing_email_account,
@@ -321,6 +325,44 @@ class TestCollections(LeadMoneyTestCase):
 		self.assertEqual(
 			(billing["overdue"], billing["invoices"][0]["overdue"]), (flt(total - paid, 2), True)
 		)
+
+	def test_an_invoice_made_by_hand_counts_through_the_deal_or_the_customer_from_the_lead(self):
+		frappe.set_user("Administrator")
+		# to the lead's deal, due yesterday and unpaid
+		deal = make_finance_deal(BDE, tbo_lead=self.lead)
+		by_deal = make_customer_invoice(deal_customer(deal), 1000, due_in=-1, opportunity=deal)
+		# to a customer made from the lead (From Lead), paid in full
+		customer = make_customer(f"TBO Money From Lead {frappe.generate_hash(length=6)}")
+		frappe.db.set_value("Customer", customer, "lead_name", self.lead)
+		by_customer = make_customer_invoice(customer, 500)
+		make_receipt("Sales Invoice", by_customer.name)
+		# someone else's customer: never this lead's
+		make_customer_invoice(make_customer(f"TBO Money Other {frappe.generate_hash(length=6)}"), 700)
+		frappe.set_user(HUB)
+
+		def total(invoice):
+			return flt(invoice.base_rounded_total) or flt(invoice.base_grand_total)
+
+		billing = hub.get_lead(self.lead, acting_user=BDE)["billing"]
+		# no quotation or order, yet the invoices show
+		self.assertEqual([row["name"] for row in billing["invoices"]], [by_deal.name, by_customer.name])
+		self.assertEqual(
+			(billing["invoiced"], billing["received"], billing["outstanding"], billing["overdue"]),
+			(
+				flt(total(by_deal) + total(by_customer), 2),
+				total(by_customer),
+				total(by_deal),
+				total(by_deal),
+			),
+		)
+		self.assertEqual((billing["quoted"], billing["to_invoice"]), (0, 0))
+		paid = billing["invoices"][1]
+		self.assertEqual([item["amount"] for item in paid["items"]], [flt(by_customer.base_net_total, 2)])
+		self.assertEqual([payment["amount"] for payment in paid["payments"]], [total(by_customer)])
+
+		# both count in the period's invoiced money; the other customer's doesn't
+		result = self.money(period="custom", from_date=add_days(nowdate(), -1), to_date=nowdate())
+		self.assertEqual(result["totals"]["invoiced"], flt(total(by_deal) + total(by_customer), 2))
 
 	def test_a_lead_with_no_quotation_or_order_has_no_billing(self):
 		self.assertIsNone(hub.get_lead(self.lead, acting_user=BDE)["billing"])
