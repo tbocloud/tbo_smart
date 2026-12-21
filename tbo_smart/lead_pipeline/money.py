@@ -67,6 +67,7 @@ class ProposalMoney(LeadOverview):
 				"won": len(won),
 				"won_value": self.won_value(won),
 				"advances": self.advances(list(orders)),
+				"invoiced": self.invoiced(list(orders)),
 				"to_collect": flt(sum(row["outstanding"] for row in splits), 2),
 				"overdue": flt(sum(row["outstanding"] for row in splits if row["status"] == OVERDUE), 2),
 			},
@@ -98,42 +99,8 @@ class ProposalMoney(LeadOverview):
 	# ---------- orders and receipts ----------
 
 	def lead_orders(self) -> dict:
-		"""{sales order: its row and lead} for the leads in scope: through the deal made from the
-		lead, or through the lead's quotation on its items."""
-		Order = frappe.qb.DocType(SALES_ORDER)
-		Item = frappe.qb.DocType("Sales Order Item")
-		Deal = frappe.qb.DocType(DEAL)
-		Quotation, Lead = self.Quotation, self.Lead
-		fields = (
-			Order.name,
-			Order.transaction_date,
-			Order.base_grand_total,
-			Order.advance_paid,
-			Order.conversion_rate,
-			Lead.name.as_("lead"),
-		)
-		by_deal = (
-			frappe.qb.from_(Order)
-			.join(Deal)
-			.on(Deal.name == Order.opportunity)
-			.join(Lead)
-			.on(Lead.name == Deal[LEAD_LINK])
-			.select(*fields)
-			.where((Order.docstatus == 1) & self.lead_criterion())
-		).run(as_dict=True)
-		by_quote = (
-			frappe.qb.from_(Order)
-			.join(Item)
-			.on(Item.parent == Order.name)
-			.join(Quotation)
-			.on(Quotation.name == Item.prevdoc_docname)
-			.join(Lead)
-			.on(Lead.name == Quotation[LEAD_LINK])
-			.select(*fields)
-			.distinct()
-			.where((Order.docstatus == 1) & self.lead_criterion())
-		).run(as_dict=True)
-		return {row.name: row for row in (*by_quote, *by_deal)}
+		"""{sales order: its row and lead} for the leads in scope."""
+		return orders_of(self.lead_criterion(), self.Lead)
 
 	def advances(self, orders: list[str]) -> float:
 		"""Receipts allocated to these orders, posted in the period, in the company currency."""
@@ -157,38 +124,17 @@ class ProposalMoney(LeadOverview):
 		).run()
 		return flt(sum(flt(amount) * (flt(rate) or 1) for amount, rate in rows), 2)
 
-	def received(self, orders: dict) -> dict:
-		"""{order: received so far, company currency}: the larger of its advances and what its
-		invoices have been paid (an invoice's paid share split over its orders by their lines)."""
-		received = {
-			name: flt(row.advance_paid) * (flt(row.conversion_rate) or 1) for name, row in orders.items()
-		}
-		if not orders:
-			return received
-		Invoice = frappe.qb.DocType("Sales Invoice")
-		Item = frappe.qb.DocType("Sales Invoice Item")
-		billed = dict.fromkeys(orders, 0.0)
-		for row in (
-			frappe.qb.from_(Item)
-			.join(Invoice)
-			.on(Invoice.name == Item.parent)
-			.select(
-				Item.sales_order,
-				Item.base_net_amount,
-				Invoice.base_net_total,
-				Invoice.grand_total,
-				Invoice.rounded_total,
-				Invoice.outstanding_amount,
-				Invoice.conversion_rate,
-			)
-			.where(Item.sales_order.isin(list(orders)) & (Invoice.docstatus == 1) & (Invoice.is_return == 0))
-		).run(as_dict=True):
-			total = flt(row.rounded_total) or flt(row.grand_total)
-			if not (total and flt(row.base_net_total)):
-				continue
-			paid = (total - flt(row.outstanding_amount)) * (flt(row.conversion_rate) or 1)
-			billed[row.sales_order] += paid * flt(row.base_net_amount) / flt(row.base_net_total)
-		return {name: max(received[name], billed[name]) for name in orders}
+	def invoiced(self, orders: list[str]) -> float:
+		"""What was invoiced on these orders in the period, in the company currency: each
+		invoice's grand total, split over the orders its lines come from."""
+		return flt(
+			sum(
+				line.share * invoice_total(line)
+				for line in invoice_lines(orders)
+				if self.from_date <= getdate(line.posting_date) < self.end
+			),
+			2,
+		)
 
 	# ---------- the splits ----------
 
@@ -199,7 +145,7 @@ class ProposalMoney(LeadOverview):
 		sources = self.order_quotations(list(orders))
 		schedules = self.schedules(list(orders) + list(quotes) + list(sources.values()))
 		milestones = self.milestones(list(quotes) + list(sources.values()))
-		received = self.received(orders)
+		received = received_on(orders)
 		rows = []
 		for name, order in orders.items():
 			splits = self.document_splits(
@@ -431,6 +377,103 @@ class ProposalMoney(LeadOverview):
 			**{key: flt(value, 2) for key, value in result.items()},
 			"months": [{"month": month, "amount": flt(amounts[month], 2)} for month in months],
 		}
+
+
+def orders_of(criterion, Lead) -> dict:
+	"""{sales order: its row and lead} for the leads `criterion` (over `Lead`) picks: submitted
+	orders through the deal made from the lead, or through the lead's quotation on their items."""
+	Order = frappe.qb.DocType(SALES_ORDER)
+	Item = frappe.qb.DocType("Sales Order Item")
+	Deal = frappe.qb.DocType(DEAL)
+	Quotation = frappe.qb.DocType(QUOTATION)
+	fields = (
+		Order.name,
+		Order.transaction_date,
+		Order.base_grand_total,
+		Order.advance_paid,
+		Order.conversion_rate,
+		Lead.name.as_("lead"),
+	)
+	by_deal = (
+		frappe.qb.from_(Order)
+		.join(Deal)
+		.on(Deal.name == Order.opportunity)
+		.join(Lead)
+		.on(Lead.name == Deal[LEAD_LINK])
+		.select(*fields)
+		.where((Order.docstatus == 1) & criterion)
+	).run(as_dict=True)
+	by_quote = (
+		frappe.qb.from_(Order)
+		.join(Item)
+		.on(Item.parent == Order.name)
+		.join(Quotation)
+		.on(Quotation.name == Item.prevdoc_docname)
+		.join(Lead)
+		.on(Lead.name == Quotation[LEAD_LINK])
+		.select(*fields)
+		.distinct()
+		.where((Order.docstatus == 1) & criterion)
+	).run(as_dict=True)
+	return {row.name: row for row in (*by_quote, *by_deal)}
+
+
+def invoice_lines(orders: list[str]) -> list:
+	"""Each order's part of each submitted Sales Invoice made from it (returns left out): one row
+	per invoice line, with its invoice's figures and `share`, the line's part of the invoice's net
+	total."""
+	if not orders:
+		return []
+	Invoice = frappe.qb.DocType("Sales Invoice")
+	Item = frappe.qb.DocType("Sales Invoice Item")
+	rows = (
+		frappe.qb.from_(Item)
+		.join(Invoice)
+		.on(Invoice.name == Item.parent)
+		.select(
+			Item.sales_order,
+			Item.base_net_amount,
+			Invoice.name.as_("invoice"),
+			Invoice.posting_date,
+			Invoice.due_date,
+			Invoice.status,
+			Invoice.base_net_total,
+			Invoice.grand_total,
+			Invoice.rounded_total,
+			Invoice.outstanding_amount,
+			Invoice.conversion_rate,
+		)
+		.where(Item.sales_order.isin(list(orders)) & (Invoice.docstatus == 1) & (Invoice.is_return == 0))
+		.orderby(Invoice.posting_date)
+		.orderby(Invoice.name)
+	).run(as_dict=True)
+	lines = []
+	for row in rows:
+		if not (invoice_total(row) and flt(row.base_net_total)):
+			continue
+		row.share = flt(row.base_net_amount) / flt(row.base_net_total)
+		lines.append(row)
+	return lines
+
+
+def invoice_total(row) -> float:
+	"""The invoice's total to be paid, in the company currency."""
+	return (flt(row.rounded_total) or flt(row.grand_total)) * (flt(row.conversion_rate) or 1)
+
+
+def invoice_outstanding(row) -> float:
+	"""What is still owed on the invoice, in the company currency."""
+	return flt(row.outstanding_amount) * (flt(row.conversion_rate) or 1)
+
+
+def received_on(orders: dict) -> dict:
+	"""{order: received so far, company currency}: the larger of its advances and what its
+	invoices have been paid (an invoice's paid share split over its orders by their lines)."""
+	received = {name: flt(row.advance_paid) * (flt(row.conversion_rate) or 1) for name, row in orders.items()}
+	billed = dict.fromkeys(orders, 0.0)
+	for line in invoice_lines(list(orders)):
+		billed[line.sales_order] += line.share * (invoice_total(line) - invoice_outstanding(line))
+	return {name: max(received[name], billed[name]) for name in orders}
 
 
 def set_by_person(schedule) -> bool:

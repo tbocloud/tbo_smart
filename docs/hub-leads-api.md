@@ -48,7 +48,7 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 | `get_lead_intake` | GET | `from_date?`, `to_date?` (default today, at most 62 days), `owner?`, `acting_user` | Intake (§2.4.1) |
 | `get_proposal_money` | GET | `period`, `from_date?`, `to_date?`, `owner?` (as `get_overview`), `acting_user` (the integration user may leave it out: the whole site, for the hub's Divisions page) | Money (§2.8) |
 | `get_sales_activity` | GET | `from_date?`, `to_date?` (default this month), `acting_user?` (§2.5) | `{from_date, to_date, currency, people: [Activity]}` |
-| `get_lead` | GET | `name`, `acting_user` | `{lead: Lead, timeline: [Item], quotations: [Quotation], proposals: [Proposal row], allowed_stages: [stage name]}` |
+| `get_lead` | GET | `name`, `acting_user` | `{lead: Lead, timeline: [Item], quotations: [Quotation], proposals: [Proposal row], billing: Billing \| null (§2.8.1), allowed_stages: [stage name]}` |
 | `create_lead` | POST | `data`, `allow_duplicate?` (1 to create past an email match, §2.9; never past a number), `acting_user` | as `get_lead` |
 | `find_duplicate_leads` | GET | `email?`, `phone?`, `company?`, `exclude?` (a lead name), `acting_user` | `[Match]` (§2.9) |
 | `get_lead_calendar` | GET | `from_date`, `to_date` (at most 62 days), `mine?`, `owner?`, `acting_user` | `{from_date, to_date, follow_ups: [{lead, lead_name, company_name, date, lead_owner, owner_name, tbo_stage}], meetings: [{name, lead, lead_name, company_name, scheduled_at, duration_minutes, stage_label, status, meeting_type, bde, bde_name, lead_owner}]}`: each lead's earliest open follow-up day and the meetings (not cancelled) in those days, of the leads the acting user may see; `mine`: their leads and the meetings they hold |
@@ -392,7 +392,7 @@ Amounts are in the company currency (`currency`, base amounts).
 ```
 Money = {period, from_date, to_date, currency,
   totals: {proposals_sent, proposals_value, unpriced_sent, won, won_value, advances,
-    to_collect, overdue},
+    invoiced, to_collect, overdue},
   by_month: {overdue, months: [{month (its 1st), amount}] (this month and the next 5), later,
     undated},
   splits: [Split] (by due date, undated last; at most 300), splits_total}
@@ -411,6 +411,7 @@ Split = {lead, lead_name, company_name, lead_owner, owner_name,
 | `unpriced_sent` | leads sent a proposal in the period without a quotation sent: no value, so not in `proposals_value` |
 | `won`, `won_value` | as the overview: leads won in the period and their worth |
 | `advances` | customer receipts (Payment Entry, Receive, submitted) allocated to the scope's Sales Orders, posted in the period |
+| `invoiced` | Sales Invoices (submitted, returns left out) made from the scope's Sales Orders, posted in the period: each invoice's total (rounded, else grand) in the company currency, an invoice of several orders at the part of its net total on these orders' lines. The hub's *Invoiced value* sales target counts it |
 | `to_collect`, `overdue`, `by_month` | the splits' outstanding now (not the period): overdue, by due month, later and undated |
 
 **Which documents:** a lead's submitted Sales Orders (through the deal made from it,
@@ -437,6 +438,38 @@ larger of the two.
 **Status:** Received (nothing outstanding); Overdue (an order's split past its date); Due (on
 or before a week from today; a quotation's split past its date is expected now, never
 overdue: the client hasn't committed); Upcoming (later, or no date).
+
+### 2.8.1 One lead's billing (`lead_pipeline/billing.py`)
+
+`get_lead` answers `billing`, the lead page's Billing card: what was quoted, ordered, invoiced
+and received on the lead, all time, in the company currency. `null` while the lead has neither
+a quotation nor a submitted Sales Order.
+
+```
+Billing = {currency, quoted (its latest quotations' total, as `Lead.quoted_amount`),
+  ordered (its submitted Sales Orders' total), invoiced, received, outstanding, overdue,
+  to_invoice (ordered, else quoted, less invoiced; never below 0), orders: [order name],
+  invoices: [Invoice] (oldest first)}
+
+Invoice = {name, posting_date, due_date, status, amount, outstanding, overdue (the lead's part),
+  url (its desk form), customer, net_total, taxes, grand_total (the whole invoice),
+  items: [{item_code, item_name, qty, uom, rate, amount}] (its lines on the lead's orders, net),
+  payments: [{entry (Payment Entry), posting_date, mode, reference_no, amount, advance}]
+  (oldest first)}
+```
+
+- **Which orders and invoices:** the lead's orders as §2.8 finds them (its deal or its
+  quotation, `money.orders_of`), and the submitted invoices made from them (`Sales Invoice
+  Item.sales_order`, returns left out). ERPNext keeps no link from an invoice to a quotation,
+  so an invoice not made from one of the lead's orders isn't counted. An invoice of several
+  orders counts at its part on the lead's orders' lines (`share`).
+- **received:** as §2.8's *Received*, order by order: the larger of the advances and what its
+  invoices have been paid.
+- **outstanding:** what is still owed on the invoices; **overdue** the part past its due date.
+- **An invoice's details** (the hub's invoice dialog): its lines on the lead's orders, its
+  totals, and the receipts against it: Payment Entries naming it and advances pulled into it
+  (`Sales Invoice Advance`), each receipt once, since ERPNext may move an advance's allocation
+  onto the invoice.
 
 ### 2.9 Duplicates (`lead-departments.md` §6)
 
@@ -1534,6 +1567,12 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.45 (2026-12-21):** money invoiced (§2.8.1): `get_lead` answers `billing` (the lead's
+  quoted, ordered, invoiced, received, outstanding and overdue amounts and its invoices), and
+  `get_proposal_money` totals `invoiced` (the period's invoices on the scope's orders), for the
+  hub's lead page and its *Invoiced value* sales target. Each invoice carries its lines, totals
+  and payments for the hub's invoice dialog.
 
 - **v1.44 (2026-12-19):** the rest of HRMS from the hub (§2.39): every HR doctype of HRMS v15
   but system ones (`MORE_DOCTYPES`: staffing plans, referrals, interview feedback, appointment
