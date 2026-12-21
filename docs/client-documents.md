@@ -398,6 +398,10 @@ The chain suggests the next step; nothing is hard-locked.
   proposal can't be skipped…", `document_steps.never_skipped`) and its actions offer
   `send_outside` instead of `skip`. It is sent from here, or marked sent outside the system.
   A Proposal step skipped before the rule stays skipped and can be brought back.
+- **A quotation as the proposal:** a department whose Lead Stages use a Quotation as its
+  proposal (a row of type Quotation named "Proposal") may mark that quotation sent outside the
+  system too, with its file (`document_steps.SENDS_OUTSIDE`): the lead moves to Proposal Sent,
+  and it counts as the proposal gone for Closed – Won (`proposal_sent`). It can still be skipped.
 - **Start anywhere:** a step further on can be made first (`create_document` with the step's
   `source`, or from the lead). The steps before the furthest one under way that have nothing (but
   the Proposal, which stays to do) show as **Not used** (`implicit`, nothing recorded) and can be marked so in one go with one reason
@@ -548,6 +552,8 @@ reason, and the client's page says the update follows.
 
 ## Changelog
 
+- **v1.10 (2026-12-21):** a Quotation step may be marked sent outside the system as well (a
+  department's proposal), and counts as the proposal gone (§9.1).
 - **v1.9 (2026-11-28):** a proposal accepted outside its page (§9.1): `mark_accepted`, with how
   the client accepted required; the step's status **Accepted outside**; the proposal's
   `accepted_by_user` and `acceptance_note`.

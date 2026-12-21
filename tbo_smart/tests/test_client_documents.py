@@ -9,7 +9,7 @@ from frappe.utils import add_days, getdate, nowdate
 from tbo_smart.api import hub_leads, lead_quotation
 from tbo_smart.api import hub_proposals as hub
 from tbo_smart.api import proposal_page as page
-from tbo_smart.lead_pipeline import brd, srs
+from tbo_smart.lead_pipeline import brd, document_steps, srs
 from tbo_smart.lead_pipeline import client_documents as documents
 from tbo_smart.lead_pipeline import document_types as kinds
 from tbo_smart.lead_pipeline import proposals as p
@@ -949,6 +949,27 @@ class TestDepartmentChain(ClientDocumentTestCase):
 			brd_name = make_hub_document(proposal, kinds.BRD, BDE)["proposal"]["name"]
 			chain = hub.get_document_chain(self.lead, acting_user=BDE)
 		self.assertEqual(chain["steps"][1]["name"], brd_name)
+
+	def test_a_quotation_shown_as_the_proposal_is_sent_outside_with_its_file(self):
+		enable_lead_pipeline()
+		self.addCleanup(disable_lead_pipeline)
+		rows = [(kinds.QUOTATION, "Proposal"), (kinds.WORK_ORDER, "Project Agreement")]
+		with patch(self.STAGES, return_value=rows):
+			chain = hub.get_document_chain(self.lead, acting_user=BDE)
+			self.assertIn("send_outside", self.quotation(chain)["actions"])
+			chain = mark_hub_sent_outside(self.lead, BDE, document_type=kinds.QUOTATION)
+			step = self.quotation(chain)
+			self.assertEqual(step["status"], "Sent outside")
+			self.assertEqual(step["skipped"]["file_name"], "Malabar proposal.pdf")
+			self.assertEqual(frappe.db.get_value("Lead", self.lead, "tbo_stage"), "Proposal Sent")
+			# it counts as the proposal gone: the lead may be won
+			self.assertTrue(document_steps.proposal_sent(self.lead))
+			# undone: back to a step to do
+			chain = hub.bring_back_step(self.lead, kinds.QUOTATION, acting_user=BDE)
+			self.assertIsNone(self.quotation(chain)["skipped"])
+
+	def quotation(self, chain: dict) -> dict:
+		return next(step for step in chain["steps"] if step["document_type"] == kinds.QUOTATION)
 
 	def test_without_rows_the_lead_type_decides(self):
 		lead = self.content_lead()
