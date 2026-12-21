@@ -298,6 +298,14 @@ class TestCollections(LeadMoneyTestCase):
 			(row["name"], row["amount"], row["outstanding"], row["overdue"]),
 			(invoice.name, total, flt(total - paid, 2), False),
 		)
+		# its details for the hub's invoice dialog: the order's lines, the totals, the receipt
+		self.assertEqual(row["grand_total"], total)
+		self.assertEqual(
+			[(item["item_code"], item["amount"]) for item in row["items"]],
+			[(line.item_code, flt(line.base_net_amount, 2)) for line in invoice.items],
+		)
+		(payment,) = row["payments"]
+		self.assertEqual((payment["amount"], payment["advance"]), (paid, False))
 
 		# the money totals count it in the month it was posted, and not in another
 		self.assertEqual(self.money()["totals"]["invoiced"], total)

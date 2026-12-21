@@ -449,8 +449,13 @@ a quotation nor a submitted Sales Order.
 Billing = {currency, quoted (its latest quotations' total, as `Lead.quoted_amount`),
   ordered (its submitted Sales Orders' total), invoiced, received, outstanding, overdue,
   to_invoice (ordered, else quoted, less invoiced; never below 0), orders: [order name],
-  invoices: [{name, posting_date, due_date, status, amount, outstanding, overdue, url (its
-  desk form)}] (oldest first)}
+  invoices: [Invoice] (oldest first)}
+
+Invoice = {name, posting_date, due_date, status, amount, outstanding, overdue (the lead's part),
+  url (its desk form), customer, net_total, taxes, grand_total (the whole invoice),
+  items: [{item_code, item_name, qty, uom, rate, amount}] (its lines on the lead's orders, net),
+  payments: [{entry (Payment Entry), posting_date, mode, reference_no, amount, advance}]
+  (oldest first)}
 ```
 
 - **Which orders and invoices:** the lead's orders as §2.8 finds them (its deal or its
@@ -461,6 +466,10 @@ Billing = {currency, quoted (its latest quotations' total, as `Lead.quoted_amoun
 - **received:** as §2.8's *Received*, order by order: the larger of the advances and what its
   invoices have been paid.
 - **outstanding:** what is still owed on the invoices; **overdue** the part past its due date.
+- **An invoice's details** (the hub's invoice dialog): its lines on the lead's orders, its
+  totals, and the receipts against it: Payment Entries naming it and advances pulled into it
+  (`Sales Invoice Advance`), each receipt once, since ERPNext may move an advance's allocation
+  onto the invoice.
 
 ### 2.9 Duplicates (`lead-departments.md` §6)
 
@@ -1562,7 +1571,8 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 - **v1.45 (2026-12-21):** money invoiced (§2.8.1): `get_lead` answers `billing` (the lead's
   quoted, ordered, invoiced, received, outstanding and overdue amounts and its invoices), and
   `get_proposal_money` totals `invoiced` (the period's invoices on the scope's orders), for the
-  hub's lead page and its *Invoiced value* sales target.
+  hub's lead page and its *Invoiced value* sales target. Each invoice carries its lines, totals
+  and payments for the hub's invoice dialog.
 
 - **v1.44 (2026-12-19):** the rest of HRMS from the hub (§2.39): every HR doctype of HRMS v15
   but system ones (`MORE_DOCTYPES`: staffing plans, referrals, interview feedback, appointment
