@@ -26,8 +26,9 @@ UNDOABLE = (*SKIP_STATUSES, SENT_OUTSIDE)
 SETTLED = (*UNDOABLE, ACCEPTED_OUTSIDE)
 # the proposal reached the client outside the system
 WENT_OUTSIDE = (SENT_OUTSIDE, ACCEPTED_OUTSIDE)
-# made and sent by hand (Word, email): only the proposal so far
-SENDS_OUTSIDE = (kinds.PROPOSAL,)
+# made and sent by hand (Word, email): the proposal, and the quotation a department shows as
+# its proposal (a Lead Stage of type Quotation named "Proposal")
+SENDS_OUTSIDE = (kinds.PROPOSAL, kinds.QUOTATION)
 # a lead is won only once its proposal has gone (sales.stages.won_refusal), so it is never skipped
 NEVER_SKIPPED = (kinds.PROPOSAL,)
 PROJECT, UAT = "Project", "UAT"
@@ -108,11 +109,14 @@ def get_permission_query_conditions(user=None) -> str:
 
 def proposal_sent(lead: str) -> bool:
 	"""The lead's proposal reached the client: a revision went out from here (sent, viewed or
-	decided since), or it was sent outside the system with its file (accepted since or not)."""
+	decided since), or it was sent outside the system with its file (accepted since or not). A
+	quotation counts as well: some departments' proposal is a quotation (SENDS_OUTSIDE)."""
 	return bool(
-		frappe.db.exists(p.DOCTYPE, {"lead": lead, "document_type": kinds.PROPOSAL, "sent_on": ("is", "set")})
+		frappe.db.exists(
+			p.DOCTYPE, {"lead": lead, "document_type": ("in", SENDS_OUTSIDE), "sent_on": ("is", "set")}
+		)
 		or frappe.db.exists(
-			STEP, {"lead": lead, "document_type": kinds.PROPOSAL, "status": ("in", WENT_OUTSIDE)}
+			STEP, {"lead": lead, "document_type": ("in", SENDS_OUTSIDE), "status": ("in", WENT_OUTSIDE)}
 		)
 	)
 
