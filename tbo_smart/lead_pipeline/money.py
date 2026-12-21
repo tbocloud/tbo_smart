@@ -125,12 +125,13 @@ class ProposalMoney(LeadOverview):
 		return flt(sum(flt(amount) * (flt(rate) or 1) for amount, rate in rows), 2)
 
 	def invoiced(self, orders: list[str]) -> float:
-		"""What was invoiced on these orders in the period, in the company currency: each
-		invoice's grand total, split over the orders its lines come from."""
+		"""What was invoiced in the period, in the company currency: on these orders, and by hand
+		for the scope's leads (`manual_lines`); each invoice at its lines' share of its total."""
+		lines = [*invoice_lines(orders), *manual_lines(self.lead_criterion(), self.Lead)]
 		return flt(
 			sum(
 				line.share * invoice_total(line)
-				for line in invoice_lines(orders)
+				for line in lines
 				if self.from_date <= getdate(line.posting_date) < self.end
 			),
 			2,
@@ -424,13 +425,54 @@ def invoice_lines(orders: list[str]) -> list:
 	total."""
 	if not orders:
 		return []
+	query, _invoice, Item = line_query()
+	return with_shares(query.where(Item.sales_order.isin(list(orders))).run(as_dict=True))
+
+
+def manual_lines(criterion, Lead) -> list:
+	"""The lines with no Sales Order of the invoices made by hand for the leads `criterion` (over
+	`Lead`) picks, as `invoice_lines`, each with its `lead`: an invoice to the lead's deal (`Sales
+	Invoice.opportunity`) or to the customer made from the lead (`Customer.lead_name`, From Lead).
+	A line made from an order is counted through its order, never here."""
+	Deal = frappe.qb.DocType(DEAL)
+	Customer = frappe.qb.DocType("Customer")
+	found = {}
+	for link in ("deal", "customer"):
+		query, Invoice, Item = line_query()
+		if link == "deal":
+			query = (
+				query.join(Deal)
+				.on(Deal.name == Invoice.opportunity)
+				.join(Lead)
+				.on(Lead.name == Deal[LEAD_LINK])
+			)
+		else:
+			query = (
+				query.join(Customer)
+				.on(Customer.name == Invoice.customer)
+				.join(Lead)
+				.on(Lead.name == Customer.lead_name)
+			)
+		for row in (
+			query.select(Lead.name.as_("lead"))
+			.where((IfNull(Item.sales_order, "") == "") & criterion)
+			.run(as_dict=True)
+		):
+			found.setdefault(row.line, row)
+	return with_shares(sorted(found.values(), key=lambda row: (getdate(row.posting_date), row.invoice)))
+
+
+def line_query():
+	"""(query, Invoice, Item): the lines of submitted Sales Invoices, returns left out, with their
+	invoice's figures, oldest invoice first."""
 	Invoice = frappe.qb.DocType("Sales Invoice")
 	Item = frappe.qb.DocType("Sales Invoice Item")
-	rows = (
+	query = (
 		frappe.qb.from_(Item)
 		.join(Invoice)
 		.on(Invoice.name == Item.parent)
 		.select(
+			Item.name.as_("line"),
 			Item.sales_order,
 			Item.base_net_amount,
 			Invoice.name.as_("invoice"),
@@ -443,10 +485,15 @@ def invoice_lines(orders: list[str]) -> list:
 			Invoice.outstanding_amount,
 			Invoice.conversion_rate,
 		)
-		.where(Item.sales_order.isin(list(orders)) & (Invoice.docstatus == 1) & (Invoice.is_return == 0))
+		.where((Invoice.docstatus == 1) & (Invoice.is_return == 0))
 		.orderby(Invoice.posting_date)
 		.orderby(Invoice.name)
-	).run(as_dict=True)
+	)
+	return query, Invoice, Item
+
+
+def with_shares(rows: list) -> list:
+	"""The rows with a total to share, each with `share`, its part of its invoice's net total."""
 	lines = []
 	for row in rows:
 		if not (invoice_total(row) and flt(row.base_net_total)):

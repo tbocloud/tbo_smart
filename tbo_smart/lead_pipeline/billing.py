@@ -2,10 +2,12 @@
 ordered, invoiced and received, what is still owed, and the invoices.
 
 An invoice belongs to the lead through its Sales Order (`Sales Invoice Item.sales_order`), the
-order through the lead's deal or quotation, as the money figures (`money.orders_of`). ERPNext
-keeps no link from an invoice to a quotation, so an invoice not made from one of the lead's
-orders isn't the lead's. Amounts are in the company currency; an invoice made from several
-orders counts only the lines of the lead's. Each invoice carries its details for the hub's
+order through the lead's deal or quotation, as the money figures (`money.orders_of`). An invoice
+made by hand (its lines name no order) belongs to the lead when it is to the lead's deal (`Sales
+Invoice.opportunity`) or to the customer made from the lead (`Customer.lead_name`, From Lead):
+`money.manual_lines`. ERPNext keeps no link from an invoice to a quotation, so an invoice found
+neither way isn't the lead's. Amounts are in the company currency; an invoice with lines of other
+orders counts only the lead's lines. Each invoice carries its details for the hub's
 invoice dialog: the lead's lines on it, its totals and the payments received against it.
 """
 
@@ -17,6 +19,7 @@ from tbo_smart.lead_pipeline.money import (
 	invoice_lines,
 	invoice_outstanding,
 	invoice_total,
+	manual_lines,
 	orders_of,
 	received_on,
 )
@@ -25,14 +28,16 @@ from tbo_smart.sales.stages import quoted_amount
 
 def lead_billing(lead: str) -> dict | None:
 	"""{currency, quoted, ordered, invoiced, received, outstanding, overdue, to_invoice, orders,
-	invoices}; None while the lead has neither a quotation nor an order."""
+	invoices}; None while the lead has no quotation, order or invoice."""
 	Lead = frappe.qb.DocType("Lead")
 	orders = orders_of(Lead.name == lead, Lead)
 	quoted = quoted_amount(lead)
-	if not (orders or quoted):
+	by_hand = manual_lines(Lead.name == lead, Lead)
+	lines = [*invoice_lines(list(orders)), *by_hand]
+	if not (orders or quoted or lines):
 		return None
-	invoices = lead_invoices(list(orders))
-	add_details(invoices, list(orders))
+	invoices = lead_invoices(lines)
+	add_details(invoices, lines)
 	ordered = flt(sum(flt(row.base_grand_total) for row in orders.values()), 2)
 	invoiced = flt(sum(row["amount"] for row in invoices), 2)
 	return {
@@ -40,7 +45,12 @@ def lead_billing(lead: str) -> dict | None:
 		"quoted": quoted,
 		"ordered": ordered,
 		"invoiced": invoiced,
-		"received": flt(sum(received_on(orders).values()), 2),
+		# on the orders as the money figures; on a hand-made invoice, what it has been paid
+		"received": flt(
+			sum(received_on(orders).values())
+			+ sum(line.share * (invoice_total(line) - invoice_outstanding(line)) for line in by_hand),
+			2,
+		),
 		"outstanding": flt(sum(row["outstanding"] for row in invoices), 2),
 		"overdue": flt(sum(row["outstanding"] for row in invoices if row["overdue"]), 2),
 		# the order's value once there is one, else the quotation's
@@ -50,10 +60,11 @@ def lead_billing(lead: str) -> dict | None:
 	}
 
 
-def lead_invoices(orders: list[str]) -> list[dict]:
-	"""The invoices made from these orders, oldest first, each at the orders' part of it."""
+def lead_invoices(lines: list) -> list[dict]:
+	"""The invoices of these lines (`money.invoice_lines`, `money.manual_lines`), oldest first, each
+	at its lines' part of it."""
 	found = {}
-	for line in invoice_lines(orders):
+	for line in lines:
 		row = found.setdefault(
 			line.invoice,
 			{
@@ -73,12 +84,12 @@ def lead_invoices(orders: list[str]) -> list[dict]:
 		row["amount"] = flt(row["amount"], 2)
 		row["outstanding"] = flt(row["outstanding"], 2)
 		row["overdue"] = bool(row["outstanding"] > 0 and row["due_date"] and getdate(row["due_date"]) < now)
-	return list(found.values())
+	return sorted(found.values(), key=lambda row: (getdate(row["posting_date"]), row["name"]))
 
 
-def add_details(invoices: list[dict], orders: list[str]) -> None:
+def add_details(invoices: list[dict], lines: list) -> None:
 	"""Each invoice's `customer`, `net_total`, `taxes` and `grand_total` (the whole invoice, company
-	currency), `items` (its lines on these orders) and `payments` (receipts against it, an advance
+	currency), `items` (the lead's lines on it) and `payments` (receipts against it, an advance
 	pulled into it included, each once), in place."""
 	names = [row["name"] for row in invoices]
 	if not names:
@@ -100,7 +111,7 @@ def add_details(invoices: list[dict], orders: list[str]) -> None:
 			limit_page_length=0,
 		)
 	}
-	items = invoice_items(names, orders)
+	items = invoice_items([line.line for line in lines])
 	payments = invoice_payments(names)
 	for row in invoices:
 		head = heads.get(row["name"]) or frappe._dict()
@@ -121,12 +132,15 @@ def add_details(invoices: list[dict], orders: list[str]) -> None:
 		)
 
 
-def invoice_items(invoices: list[str], orders: list[str]) -> dict:
-	"""{invoice: its lines on these orders, in order}, net amounts in the company currency."""
+def invoice_items(lines: list[str]) -> dict:
+	"""{invoice: these lines of it (Sales Invoice Item names), in order}, net amounts in the
+	company currency."""
+	if not lines:
+		return {}
 	found = {}
 	for row in frappe.get_all(
 		"Sales Invoice Item",
-		filters={"parent": ("in", invoices), "parenttype": "Sales Invoice", "sales_order": ("in", orders)},
+		filters={"name": ("in", lines), "parenttype": "Sales Invoice"},
 		fields=["parent", "item_code", "item_name", "qty", "uom", "base_net_rate", "base_net_amount"],
 		order_by="idx asc",
 		limit_page_length=0,

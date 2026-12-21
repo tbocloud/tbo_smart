@@ -2753,12 +2753,26 @@ def make_deal_invoice(
 	"""A Sales Invoice to the deal's customer linked to the deal, posted `posted_days_ago`
 	days ago and due `due_in` days from today (negative: already overdue). One payment-term
 	row, as ERPNext builds it from the due date. Returns the Document."""
+	return make_customer_invoice(deal_customer(deal), rate, due_in, posted_days_ago, submit, opportunity=deal)
+
+
+def make_customer_invoice(
+	customer: str,
+	rate: float = 1000,
+	due_in: int = 0,
+	posted_days_ago: int = 0,
+	submit: bool = True,
+	**fields,
+):
+	"""A Sales Invoice typed by hand (no Sales Order) to `customer` for one finance item at
+	`rate`, posted `posted_days_ago` days ago and due `due_in` days from today (negative: already
+	overdue); `fields` add to it (e.g. the deal, `opportunity`). Returns the Document."""
 	posting = add_days(nowdate(), -max(posted_days_ago, -due_in if due_in < 0 else 0))
 	invoice = frappe.get_doc(
 		{
 			"doctype": "Sales Invoice",
-			"customer": deal_customer(deal),
-			"opportunity": deal,
+			"customer": customer,
+			**fields,
 			"company": erpnext.get_default_company(),
 			"set_posting_time": 1,
 			"posting_date": posting,
