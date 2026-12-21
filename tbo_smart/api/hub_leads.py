@@ -48,6 +48,7 @@ from tbo_smart.prospecting import runs as prospect_runs
 from tbo_smart.prospecting import signals as prospect_signals
 from tbo_smart.query import aggregate
 from tbo_smart.sales import (
+	bulk_edit,
 	contacts,
 	departments,
 	duplicates,
@@ -1631,6 +1632,16 @@ def bulk_set_lead_category(leads: list | str, values: dict | str, acting_user: s
 	lacks the product, or that the person does not manage, is skipped)."""
 	with acting_as(acting_user):
 		return lead_category.bulk_set(leads, parse_data(values))
+
+
+@frappe.whitelist(methods=["POST"])
+def bulk_update_leads(leads: list | str, values: dict | str, acting_user: str | None = None) -> dict:
+	"""Bulk edit: set `lead_owner`, `stage` (with `lost_reason` for Closed – Lost; not Closed – Won
+	or Proposal Sent), `source`, `segment`, `city`, `next_follow_up` and/or the categories on up to
+	500 leads: {updated, skipped: [{name, reason}]}. A System Manager or Sales Manager; categories
+	alone follow bulk_set_lead_category (bulk_edit.bulk_update)."""
+	with acting_as(acting_user):
+		return bulk_edit.bulk_update(leads, parse_data(values))
 
 
 # ---------- duplicates and stale leads (docs/lead-departments.md §6, §7) ----------
