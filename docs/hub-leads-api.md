@@ -57,6 +57,7 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 | `get_category_counts` | GET | `acting_user` | `{industry, state, district, org_size, last_call_result}`, each `{value: leads}` (§2.14, §2.16) |
 | `add_industry` | POST | `name`, `acting_user` | `{name, created}` (§2.14) |
 | `bulk_set_lead_category` | POST | `leads` (list of names), `values`, `acting_user` | `{updated, skipped: [{name, reason}]}` (§2.14) |
+| `bulk_update_leads` | POST | `leads` (list of names), `values`, `acting_user` | `{updated, skipped: [{name, reason}]}` (§2.14, Bulk edit) |
 | `get_merge_preview` | GET | `first`, `second` (lead names), `acting_user` | `{leads: [Summary, Summary]}` (§2.26) |
 | `merge_leads` | POST | `keep`, `merge` (lead names), `acting_user` | as `get_lead`, for `keep` (§2.26) |
 | `get_stale_leads` | GET | `days` (3), `acting_user` | `[Stale]` (§2.10) |
@@ -614,6 +615,20 @@ duplicates); only district is new (`lead_pipeline/lead_category.py`, the field i
   Up to 500 leads; one the acting user may not write, or that does not exist, is in `skipped`
   (`not allowed` / `missing`) rather than failing the call. It writes the fields directly (the
   lead's modified time moves; no stage rules run).
+- **`bulk_update_leads(leads, values)`** (Bulk edit, `sales/bulk_edit.py`): the hub's one bulk
+  form. `values` holds any of `lead_owner`, `stage`, `lost_reason`, `source`, `segment`, `city`,
+  `next_follow_up` and the categories above; only those are set and `""` clears one (not the
+  owner or the stage). With categories alone it is `bulk_set_lead_category`, its rules included
+  (a head may set the product). Anything else needs a System Manager or Sales Manager, and the
+  values are checked once before any lead changes: the owner as Assign to allows, the stage a
+  known one (`lost_reason` required for Closed – Lost and refused otherwise; Closed – Won and
+  Proposal Sent are refused, since each needs its own won amount or proposal), the source a Lead
+  Source, the segment one of the segments. Each lead is then saved on its own (a system save, so
+  an empty mandatory field of an old lead does not block it): a lead missing, not writable, or
+  refused by its own rules (a stage move it may not make) is rolled back and in `skipped` with the
+  reason, and the others still change. A `next_follow_up` closes the lead's other open dated
+  follow-ups and adds one for its owner on that day; `""` closes them all. Up to 500 leads a call
+  (the hub sends more in batches).
 - **Overview and dashboards do not take these filters.** Their figures are built per owner and
   period in several grouped queries (`overview.py`); filtering every one would not be small.
   `list_leads(metric=…, industry=…)` does narrow the leads behind a number.
