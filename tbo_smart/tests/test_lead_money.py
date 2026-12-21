@@ -1,6 +1,6 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, flt, get_first_day, getdate, nowdate
+from frappe.utils import add_days, add_months, flt, get_first_day, getdate, nowdate
 
 from tbo_smart.api import hub_leads as hub
 from tbo_smart.api import lead_quotation
@@ -15,6 +15,7 @@ from tbo_smart.test_utils import (
 	disable_sales_hierarchy,
 	enable_lead_quotations,
 	enable_proposals,
+	make_invoice_from_order,
 	make_lead,
 	make_outgoing_email_account,
 	make_payment_terms_template,
@@ -257,6 +258,64 @@ class TestCollections(LeadMoneyTestCase):
 		make_receipt("Sales Order", order, second)
 		frappe.set_user(HUB)
 		self.assertEqual(self.splits_of(self.money(), self.lead), [])
+
+	def test_an_invoice_shows_on_the_lead_and_counts_in_its_period(self):
+		frappe.set_user(BDE)
+		name = save_lead_quotation(self.lead, SERVICE, 100000)["name"]
+		lead_quotation.mark_sent(name, "Manual", follow_up_days=0)
+		frappe.set_user(HUB)
+		billing = hub.get_lead(self.lead, acting_user=BDE)["billing"]
+		# quoted, nothing ordered or invoiced yet: the whole quotation is still to invoice
+		self.assertTrue(billing["quoted"])
+		self.assertEqual(
+			(billing["ordered"], billing["invoiced"], billing["to_invoice"], billing["invoices"]),
+			(0, 0, billing["quoted"], []),
+		)
+
+		frappe.set_user(BDE)
+		lead_quotation.set_quote_status(name, ACCEPTED)
+		order = lead_quotation.make_sales_order(name)["sales_order"]
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc("Sales Order", order)
+		doc.submit()
+		invoice = make_invoice_from_order(order)
+		total = flt(invoice.base_rounded_total) or flt(invoice.base_grand_total)
+		paid = flt(total * 0.4, 2)
+		make_receipt("Sales Invoice", invoice.name, paid)
+		frappe.set_user(HUB)
+
+		billing = hub.get_lead(self.lead, acting_user=BDE)["billing"]
+		self.assertEqual(billing["orders"], [order])
+		self.assertEqual(
+			(billing["ordered"], billing["invoiced"], billing["received"], billing["outstanding"]),
+			(flt(doc.base_grand_total), total, paid, flt(total - paid, 2)),
+		)
+		self.assertEqual(billing["to_invoice"], flt(max(flt(doc.base_grand_total) - total, 0), 2))
+		# due today: owed, not overdue yet
+		self.assertEqual(billing["overdue"], 0)
+		(row,) = billing["invoices"]
+		self.assertEqual(
+			(row["name"], row["amount"], row["outstanding"], row["overdue"]),
+			(invoice.name, total, flt(total - paid, 2), False),
+		)
+
+		# the money totals count it in the month it was posted, and not in another
+		self.assertEqual(self.money()["totals"]["invoiced"], total)
+		last_month = getdate(add_months(get_first_day(nowdate()), -1))
+		earlier = self.money(
+			period="custom", from_date=str(last_month), to_date=str(add_days(get_first_day(nowdate()), -1))
+		)
+		self.assertEqual(earlier["totals"]["invoiced"], 0)
+
+		# past its due date and still owed: overdue
+		frappe.db.set_value("Sales Invoice", invoice.name, "due_date", add_days(nowdate(), -1))
+		billing = hub.get_lead(self.lead, acting_user=BDE)["billing"]
+		self.assertEqual(
+			(billing["overdue"], billing["invoices"][0]["overdue"]), (flt(total - paid, 2), True)
+		)
+
+	def test_a_lead_with_no_quotation_or_order_has_no_billing(self):
+		self.assertIsNone(hub.get_lead(self.lead, acting_user=BDE)["billing"])
 
 	def test_splits_settle_in_due_order(self):
 		splits = money.ProposalMoney.document_splits("Sales Order", "SO-1", 1000, [], [("A", 30), ("B", 70)])

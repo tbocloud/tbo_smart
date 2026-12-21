@@ -30,6 +30,7 @@ from tbo_smart.lead_pipeline import (
 	transitions,
 )
 from tbo_smart.lead_pipeline.analysis import LeadAnalysis
+from tbo_smart.lead_pipeline.billing import lead_billing
 from tbo_smart.lead_pipeline.business import build_business, can_view_business
 from tbo_smart.lead_pipeline.client_documents import chain as document_chain
 from tbo_smart.lead_pipeline.daily_report import DailyReport, my_calls, week_start
@@ -1082,6 +1083,7 @@ def lead_payload(name: str) -> dict:
 		],
 		"proposals": proposals,
 		"documents": document_chain(name) if proposals_enabled() else None,
+		"billing": lead_billing(name),
 		"allowed_stages": [stage for stage in STATUS_NAMES if stage != lead.tbo_stage]
 		if lead.can_write
 		else [],
