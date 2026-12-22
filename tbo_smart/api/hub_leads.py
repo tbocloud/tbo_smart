@@ -281,14 +281,16 @@ def acting_as(acting_user: str | None, allowed_roles: set | None = None):
 	if not erpnext_installed():
 		frappe.throw(_("Leads need ERPNext on this site."))
 	caller = frappe.session.user
+	# read before frappe.set_user, which empties frappe.form_dict
+	company = company_scope.requested()
 	user = resolve_acting_user(acting_user, allowed_roles)
 	if user == caller:
-		with company_scope.keep_to(company_scope.requested(), user):
+		with company_scope.keep_to(company, user):
 			yield user
 		return
 	frappe.set_user(user)  # the integration user acts for a hub user checked above - nosemgrep
 	try:
-		with company_scope.keep_to(company_scope.requested(), user):
+		with company_scope.keep_to(company, user):
 			yield user
 	finally:
 		frappe.set_user(caller)  # back to the integration user - nosemgrep
