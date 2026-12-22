@@ -35,6 +35,7 @@ from tbo_smart.lead_pipeline.statuses import (
 	STATUS_NAMES,
 	WON_STATUSES,
 )
+from tbo_smart.sales import company_scope
 from tbo_smart.sales.activities import OPEN
 from tbo_smart.sales.opportunity import converted_leads_query
 
@@ -85,6 +86,8 @@ class PipelineDashboard:
 		self.owners = owners
 		self.source = source or None
 		self.department = department or None
+		# the hub's company for this call (sales/company_scope.py); None on the desk
+		self.company = company_scope.current()
 		self.status = status
 		self.now = now_datetime()
 		self.Lead = frappe.qb.DocType("Lead")
@@ -128,22 +131,24 @@ class PipelineDashboard:
 		return criterion
 
 	def narrowed(self) -> bool:
-		"""True when a source or department narrows the leads counted."""
-		return bool(self.source or self.department)
+		"""True when a source, department or company narrows the leads counted."""
+		return bool(self.source or self.department or self.company)
 
 	def narrowed_by(self) -> dict:
-		"""The source and department the figures keep to, said back in the answer: an older
-		TBO Smart drops arguments it doesn't know, so the hub checks these were applied."""
-		return {"source": self.source, "department": self.department}
+		"""The source, department and company the figures keep to, said back in the answer: an
+		older TBO Smart drops arguments it doesn't know, so the hub checks these were applied."""
+		return {"source": self.source, "department": self.department, "company": self.company}
 
 	def narrowing(self, Lead):
-		"""The source and department part of the lead filter, for figures that reach the lead
-		through something else (a call, a batch item)."""
+		"""The source, department and company part of the lead filter, for figures that reach
+		the lead through something else (a call, a batch item)."""
 		criterion = Lead.name.isnotnull()
 		if self.source:
 			criterion &= Lead[lead_source.field()] == self.source
 		if self.department:
 			criterion &= Lead.tbo_department == self.department
+		if self.company:
+			criterion &= Lead.company == self.company
 		return criterion
 
 	def in_range(self, field):

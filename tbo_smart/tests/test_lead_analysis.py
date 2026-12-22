@@ -144,7 +144,7 @@ class TestLeadAnalysis(FrappeTestCase):
 			[(row["user"], row["given"], row["reached"]) for row in analysis["calling"]], [(BD2, 1, 1)]
 		)
 		self.assertEqual([row["value"] for row in analysis["quality"]["source"]["rows"]], [REFERRAL])
-		self.assertEqual(analysis["narrowed"], {"source": REFERRAL, "department": None})
+		self.assertEqual(analysis["narrowed"], {"source": REFERRAL, "department": None, "company": None})
 
 	def test_a_department_keeps_only_the_calls_on_its_leads(self):
 		rows = {row["user"]: row for row in self.analysis(MANAGER, department=DEPARTMENT)["calling"]}
