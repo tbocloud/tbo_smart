@@ -13,12 +13,13 @@ from tbo_smart.lead_pipeline.dashboard import PipelineDashboard
 from tbo_smart.sales import company_scope
 from tbo_smart.test_utils import (
 	allow_company,
+	call_in_company,
 	delete_sales_records,
 	disable_sales_hierarchy,
-	hub_asks_for_company,
 	make_company,
 	make_lead,
 	make_user,
+	remove_company_permissions,
 )
 
 HUB = "scope.integration@tbosmart.test"
@@ -43,7 +44,7 @@ class TestHubCompanyScope(FrappeTestCase):
 		frappe.set_user("Administrator")
 		delete_sales_records(OWNERS)
 		disable_sales_hierarchy(OWNERS)
-		frappe.db.delete("User Permission", {"user": ("in", OWNERS)})
+		remove_company_permissions(OWNERS)
 		self.at_home = make_lead(SELLER, "Scope Home", company=self.home)
 		self.elsewhere = make_lead(SELLER, "Scope Elsewhere", company=self.other)
 		self.no_company = make_lead(SELLER, "Scope Nowhere")
@@ -53,32 +54,35 @@ class TestHubCompanyScope(FrappeTestCase):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
-		frappe.db.delete("User Permission", {"user": ("in", OWNERS)})
+		remove_company_permissions(OWNERS)
 
-	def listed(self, user: str) -> set[str]:
-		return {row["name"] for row in hub.list_leads(acting_user=user, page_length=100)["rows"]}
+	def listed(self, user: str, company: str | None = None) -> set[str]:
+		answer = call_in_company(company, hub.list_leads, acting_user=user, page_length=100)
+		return {row["name"] for row in answer["rows"]}
 
 	def test_without_a_company_every_company_is_listed(self):
 		self.assertEqual(self.listed(SELLER), {self.at_home, self.elsewhere, self.no_company})
 
 	def test_a_company_keeps_the_list_and_its_count_to_it(self):
-		with hub_asks_for_company(self.home):
-			self.assertEqual(self.listed(SELLER), {self.at_home})
-			self.assertEqual(hub.list_leads(acting_user=SELLER)["total"], 1)
-			# a Sales Manager sees every lead, but still only the company's
-			self.assertEqual(self.listed(MANAGER), {self.at_home})
+		self.assertEqual(self.listed(SELLER, self.home), {self.at_home})
+		self.assertEqual(call_in_company(self.home, hub.list_leads, acting_user=SELLER)["total"], 1)
+		# a Sales Manager sees every lead, but still only the company's
+		self.assertEqual(self.listed(MANAGER, self.home), {self.at_home})
 		self.assertIsNone(company_scope.current())
 		self.assertEqual(frappe.session.user, HUB)
 
 	def test_a_lead_of_another_company_does_not_open(self):
-		with hub_asks_for_company(self.home):
-			self.assertEqual(hub.get_lead(self.at_home, acting_user=SELLER)["lead"]["name"], self.at_home)
-			self.assertRaises(frappe.PermissionError, hub.get_lead, self.elsewhere, acting_user=SELLER)
-			self.assertRaises(frappe.PermissionError, hub.get_lead, self.no_company, acting_user=SELLER)
+		opened = call_in_company(self.home, hub.get_lead, self.at_home, acting_user=SELLER)
+		self.assertEqual(opened["lead"]["name"], self.at_home)
+		for lead in (self.elsewhere, self.no_company):
+			with self.assertRaises(frappe.PermissionError):
+				call_in_company(self.home, hub.get_lead, lead, acting_user=SELLER)
 
 	def test_a_new_lead_gets_the_company(self):
-		with hub_asks_for_company(self.other):
-			name = hub.create_lead({"first_name": "Scope New"}, acting_user=SELLER)["lead"]["name"]
+		created = call_in_company(
+			self.other, hub.create_lead, {"first_name": "Scope New"}, acting_user=SELLER
+		)
+		name = created["lead"]["name"]
 		self.assertEqual(frappe.db.get_value("Lead", name, "company"), self.other)
 
 	def test_on_all_companies_a_new_lead_gets_its_owners_company(self):
@@ -107,16 +111,17 @@ class TestHubCompanyScope(FrappeTestCase):
 		frappe.set_user("Administrator")
 		allow_company(SELLER, self.home)
 		frappe.set_user(HUB)
-		with hub_asks_for_company(self.other):
-			self.assertRaises(frappe.PermissionError, hub.list_leads, acting_user=SELLER)
-		with hub_asks_for_company("No Such Company"):
-			self.assertRaises(frappe.DoesNotExistError, hub.list_leads, acting_user=SELLER)
+		with self.assertRaises(frappe.PermissionError):
+			call_in_company(self.other, hub.list_leads, acting_user=SELLER)
+		with self.assertRaises(frappe.DoesNotExistError):
+			call_in_company("No Such Company", hub.list_leads, acting_user=SELLER)
 		self.assertIsNone(company_scope.current())
 
 	def test_the_figures_keep_to_the_company(self):
-		with hub_asks_for_company(self.home), hub.acting_as(SELLER):
-			board = PipelineDashboard(today(), today(), owners=[SELLER])
-			self.assertEqual(board.narrowed_by()["company"], self.home)
-			self.assertEqual(sum(row["count"] for row in board.leads_by_status()), 1)
-		board = PipelineDashboard(today(), today(), owners=[SELLER])
-		self.assertEqual(sum(row["count"] for row in board.leads_by_status()), 3)
+		def figures():
+			with hub.acting_as(SELLER):
+				board = PipelineDashboard(today(), today(), owners=[SELLER])
+				return board.narrowed_by()["company"], sum(row["count"] for row in board.leads_by_status())
+
+		self.assertEqual(call_in_company(self.home, figures), (self.home, 1))
+		self.assertEqual(call_in_company(None, figures), (None, 3))

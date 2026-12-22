@@ -6,7 +6,14 @@ from frappe.tests.utils import FrappeTestCase
 
 from tbo_smart.finance import get_default_company
 from tbo_smart.patches.v1 import fill_lead_company
-from tbo_smart.test_utils import allow_company, delete_sales_records, make_company, make_lead, make_user
+from tbo_smart.test_utils import (
+	allow_company,
+	delete_sales_records,
+	make_company,
+	make_lead,
+	make_user,
+	remove_company_permissions,
+)
 
 ONE = "fill.one@tbosmart.test"
 TWO = "fill.two@tbosmart.test"
@@ -28,13 +35,13 @@ class TestFillLeadCompany(FrappeTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		delete_sales_records(OWNERS)
-		frappe.db.delete("User Permission", {"user": ("in", OWNERS)})
+		remove_company_permissions(OWNERS)
 		allow_company(ONE, self.other)
 		allow_company(TWO, self.other)
 		allow_company(TWO, self.default)
 
 	def tearDown(self):
-		frappe.db.delete("User Permission", {"user": ("in", OWNERS)})
+		remove_company_permissions(OWNERS)
 
 	def lead_without_company(self, owner: str) -> str:
 		lead = make_lead(owner, "Fill Lead")

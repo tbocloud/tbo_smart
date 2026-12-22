@@ -570,15 +570,23 @@ def allow_company(user: str, company: str) -> str:
 	)
 
 
-@contextlib.contextmanager
-def hub_asks_for_company(company: str | None):
-	"""Inside, the request names `company` as its `erp_company`, as the hub's calls do."""
-	before = frappe.form_dict.get("erp_company")
+def remove_company_permissions(users: list[str] | tuple) -> None:
+	"""Take away `users`' User Permissions on Company, and Frappe's cached copy of their
+	permissions (a plain delete leaves the cache, so a later test would still be held to them)."""
+	frappe.db.delete("User Permission", {"user": ("in", list(users)), "allow": "Company"})
+	for user in users:
+		frappe.cache.hdel("user_permissions", user)
+
+
+def call_in_company(company: str | None, method, *args, **kwargs):
+	"""`method(*args, **kwargs)` as one hub request that names `company` as its `erp_company`.
+	One call per request, as the hub makes them: the call's `frappe.set_user` empties
+	frappe.form_dict, so a second call would no longer name the company."""
 	frappe.form_dict["erp_company"] = company
 	try:
-		yield
+		return method(*args, **kwargs)
 	finally:
-		frappe.form_dict["erp_company"] = before
+		frappe.form_dict.pop("erp_company", None)
 
 
 def get_lead_numbers(lead: str) -> list[tuple]:
