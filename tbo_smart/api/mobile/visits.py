@@ -82,7 +82,9 @@ def search_parties(query: str) -> list[dict]:
 			"party_type": "Lead",
 			"party": row.name,
 			"name": row.company_name or row.lead_name,
-			"detail": " · ".join(filter(None, [row.lead_name if row.company_name else None, row.city])),
+			"detail": " · ".join(
+				part for part in (row.lead_name if row.company_name else None, row.city) if part
+			),
 		}
 		for row in leads
 	] + [
