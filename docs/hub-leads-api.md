@@ -33,7 +33,10 @@ and every change to the API updates it in the same pull request.
   report; the overview and analysis say it back as `narrowed.company`), and a new lead gets it
   as its `company`. A company that doesn't exist is 404; one the acting user may not read
   (ERPNext's Company permission and their User Permissions on Company) is 403. Without it a call
-  is as before: every company the person may see. `acting_as` reads it from the request, so no
+  is as before: every company the person may see, and a new lead (`create_lead`) gets its owner's
+  one company (their User Permissions on Company), else the default sales company unless it is a
+  group; when neither gives one it is refused ("Pick the company this lead is for"), since
+  ERPNext refuses a lead in a group company (`company_scope.lead_company`, v1.49). `acting_as` reads it from the request, so no
   method lists it.
   Not kept to it yet: what is counted per person rather than per lead (the daily report's calls
   and follow-ups done), the Business overview's invoices, collections, outstanding and profit,
@@ -1593,9 +1596,11 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 ## Changelog
 
-- **v1.49 (2026-12-22):** a Lead Bank lead (§2.22) is booked to its region's company, never a
-  group company (`lead-bank.md` §2), which ERPNext refused; the fill patch (v1.48) no longer
-  gives leads a default sales company that is a group.
+- **v1.49 (2026-12-22):** a new lead is never booked to a group company, which ERPNext refuses:
+  a Lead Bank lead (§2.22) goes to its region's company (`lead-bank.md` §2), and `create_lead`
+  without `erp_company` to its owner's one company, else the default sales company unless it is a
+  group, else it is refused with "Pick the company this lead is for" (§1). The fill patch (v1.48)
+  no longer gives leads a default sales company that is a group.
 
 - **v1.48 (2026-12-22):** the patch `v1.fill_lead_company` gives every lead with no `company`
   its owner's company, else the default sales company (§1, "One company").

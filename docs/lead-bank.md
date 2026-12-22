@@ -39,7 +39,8 @@ salespeople, so it has to be one big button and a photo.
   the Sales Managers and TBO Management get a notification. A round robin department hands the lead
   to its next member; any other department keeps it unowned for its heads. (Not for a collector
   with a sales role, who owns what they add.)
-- **Company per region** (`lead_bank.company_for`, 2026-12-22): the lead is booked to the
+- **Company per region** (`lead_bank.company_for`, through `sales/company_scope.lead_company`,
+  2026-12-22): the lead is booked to the
   company in the region's country (ERPNext Company `country`; never a group company), the default
   sales company when it is one of several there; with none there, the default sales company
   unless it is a group. Left to ERPNext, a lead got the site's default company, the group of
