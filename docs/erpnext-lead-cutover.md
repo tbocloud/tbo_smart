@@ -111,6 +111,8 @@ Frappe CRM's rule, unchanged, now on Lead and Opportunity:
 - On top of these, whoever created a lead (`owner`), or collected it through the Lead Bank
   (`tbo_collected_by`), still **reads** it after it is handed to someone else (never writes it),
   so the hub's My leads can list what they created.
+- A hub call that names one company (`erp_company`, `hub-leads-api.md` §1 "One company") is kept
+  to that company's leads and deals on top of all this, for everyone, System Managers included.
 
 ERPNext's own role permissions still apply first (Lead: Sales User, Sales Manager; read for
 Desk User, which this rule narrows to their own).

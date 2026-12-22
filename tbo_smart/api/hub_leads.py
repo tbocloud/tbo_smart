@@ -50,6 +50,7 @@ from tbo_smart.prospecting import signals as prospect_signals
 from tbo_smart.query import aggregate
 from tbo_smart.sales import (
 	bulk_edit,
+	company_scope,
 	contacts,
 	departments,
 	duplicates,
@@ -274,17 +275,20 @@ def resolve_acting_user(acting_user: str | None, allowed_roles: set | None = Non
 @contextmanager
 def acting_as(acting_user: str | None, allowed_roles: set | None = None):
 	"""Run the block as the acting user, then give the session back to the caller.
-	`allowed_roles` lets the hub act for people outside sales (the HR and Finance reports)."""
+	`allowed_roles` lets the hub act for people outside sales (the HR and Finance reports).
+	An `erp_company` in the request keeps the block to that company (sales/company_scope.py)."""
 	if not erpnext_installed():
 		frappe.throw(_("Leads need ERPNext on this site."))
 	caller = frappe.session.user
 	user = resolve_acting_user(acting_user, allowed_roles)
 	if user == caller:
-		yield user
+		with company_scope.keep_to(company_scope.requested(), user):
+			yield user
 		return
 	frappe.set_user(user)  # the integration user acts for a hub user checked above - nosemgrep
 	try:
-		yield user
+		with company_scope.keep_to(company_scope.requested(), user):
+			yield user
 	finally:
 		frappe.set_user(caller)  # back to the integration user - nosemgrep
 
@@ -1383,6 +1387,8 @@ def create_lead(
 			)
 		lead = frappe.new_doc("Lead")
 		lead.update({"lead_owner": user, **values})
+		if company := company_scope.current():
+			lead.company = company
 		# with the owner left empty, a Round robin department gives the lead to its next member
 		lead.flags.round_robin = not values.get("lead_owner") and is_round_robin(values.get("tbo_department"))
 		lead.insert()

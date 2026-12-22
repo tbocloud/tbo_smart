@@ -157,8 +157,13 @@ class TestLeadOverview(FrappeTestCase):
 		self.assertEqual((totals["new"], totals["won"], totals["overdue"]), (1, 0, 1))
 		both = hub.get_overview(source=SOURCE, department="TBO Smart Overview Dept", acting_user=MANAGER)
 		self.assertEqual(both["totals"]["new"], 1)
-		self.assertEqual(both["narrowed"], {"source": SOURCE, "department": "TBO Smart Overview Dept"})
-		self.assertEqual(hub.get_overview(acting_user=BDE)["narrowed"], {"source": None, "department": None})
+		self.assertEqual(
+			both["narrowed"], {"source": SOURCE, "department": "TBO Smart Overview Dept", "company": None}
+		)
+		self.assertEqual(
+			hub.get_overview(acting_user=BDE)["narrowed"],
+			{"source": None, "department": None, "company": None},
+		)
 
 	def test_pipeline_value_funnel_and_breakdowns(self):
 		result = hub.get_overview(acting_user=BDE)

@@ -544,6 +544,41 @@ def leads_as_they_were():
 		frappe.flags.tbo_cutover = before
 
 
+def make_company(name: str, abbr: str) -> str:
+	"""A Company besides the default one, in INR, for tests that keep leads to one company."""
+	if not frappe.db.exists("Company", name):
+		frappe.get_doc(
+			{
+				"doctype": "Company",
+				"company_name": name,
+				"abbr": abbr,
+				"default_currency": "INR",
+				"country": "India",
+			}
+		).insert(ignore_permissions=True)
+	return name
+
+
+def allow_company(user: str, company: str) -> str:
+	"""A User Permission giving `user` only `company` (all doctypes), as the hub sets one."""
+	return (
+		frappe.get_doc({"doctype": "User Permission", "user": user, "allow": "Company", "for_value": company})
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
+@contextlib.contextmanager
+def hub_asks_for_company(company: str | None):
+	"""Inside, the request names `company` as its `erp_company`, as the hub's calls do."""
+	before = frappe.form_dict.get("erp_company")
+	frappe.form_dict["erp_company"] = company
+	try:
+		yield
+	finally:
+		frappe.form_dict["erp_company"] = before
+
+
 def get_lead_numbers(lead: str) -> list[tuple]:
 	"""[(number, status, is_primary)] of the lead's numbers, main number first, then in use, then Old and Wrong."""
 	from tbo_smart.sales import numbers

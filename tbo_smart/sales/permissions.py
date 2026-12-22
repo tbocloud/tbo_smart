@@ -19,12 +19,15 @@ Frappe CRM's rule, unchanged, on ERPNext's records (the `has_permission` and
 With "Everyone who may read leads reads every lead and deal" (TBO Smart Settings) on, reading is
 not narrowed at all, as on a plain ERPNext site; writing still is.
 
+A hub call that names one company (sales/company_scope.py) is kept to that company's leads and
+deals on top of all this, for everyone, System Managers included.
+
 ERPNext's role permissions still decide first; this only narrows them.
 """
 
 import frappe
 
-from tbo_smart.sales import DEAL, LEAD, SETTINGS, owner_field
+from tbo_smart.sales import DEAL, LEAD, SETTINGS, company_scope, owner_field
 from tbo_smart.sales.departments import headed_departments
 from tbo_smart.sales.hierarchy import in_hierarchy, team_query
 
@@ -90,14 +93,23 @@ def own_conditions(user: str, doctype: str):
 
 def query_conditions(user: str | None, doctype: str) -> str:
 	user = user or frappe.session.user
-	if sees_everything(user, doctype, "read"):
+	criterion = None if sees_everything(user, doctype, "read") else conditions(user, doctype)
+	if company := company_scope.current():
+		in_company = frappe.qb.DocType(doctype).company == company
+		criterion = in_company if criterion is None else criterion & in_company
+	if criterion is None:
 		return ""
-	return conditions(user, doctype).get_sql(with_namespace=True, quote_char="`", secondary_quote_char="'")
+	return criterion.get_sql(with_namespace=True, quote_char="`", secondary_quote_char="'")
 
 
 def check(doc, ptype: str | None, user: str | None, doctype: str) -> bool:
 	user = user or frappe.session.user
-	if sees_everything(user, doctype, ptype) or ptype == "create" or not doc.name or doc.is_new():
+	if ptype == "create" or not doc.name or doc.is_new():
+		return True
+	company = company_scope.current()
+	if company and doc.get("company") != company:
+		return False
+	if sees_everything(user, doctype, ptype):
 		return True
 	Table = frappe.qb.DocType(doctype)
 	return bool(

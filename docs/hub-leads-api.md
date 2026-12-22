@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.38
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.47
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -24,6 +24,23 @@ and every change to the API updates it in the same pull request.
   everything (`erpnext-lead-cutover.md` §3).
 - **Anyone else** calling these (a user's own session or key) acts as themselves; passing
   another user's `acting_user` is 403.
+- **One company** (`erp_company`, v1.47; `sales/company_scope.py`): every company's leads are on
+  this one site, and the hub works in one company at a time. Any call here or in
+  `tbo_smart.api.hub_reports` may name the Company's name as `erp_company`; the call is then kept
+  to that company's leads and deals, for everyone, System Managers and Sales Managers included:
+  lists and their counts, opening and writing (a lead of another company, or with no `company`,
+  is 403), every figure counted from leads (overview, analysis, money, sales activity, daily
+  report; the overview and analysis say it back as `narrowed.company`), and a new lead gets it
+  as its `company`. A company that doesn't exist is 404; one the acting user may not read
+  (ERPNext's Company permission and their User Permissions on Company) is 403. Without it a call
+  is as before: every company the person may see. `acting_as` reads it from the request, so no
+  method lists it.
+  Not kept to it yet: what is counted per person rather than per lead (the daily report's calls
+  and follow-ups done), the Business overview's invoices, collections, outstanding and profit,
+  duplicates (they still name a match in another company), the Lead Bank, the lead mirror, and
+  the HR and Finance reports (the default company's).
+  Before v1.47 the argument was dropped and nothing was kept to one company: a lead with no
+  `company` passes a User Permission on Company, so the hub showed every company's leads.
 - **TBO Smart** (the mobile app) reaches the overview and the AI methods through
   `tbo_smart.api.mobile.leads`, which calls these as the signed-in person behind the app's `crm`
   capability (`tbo-smart-api-ess-crm.md` §6.5).
@@ -44,7 +61,7 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 | `get_options` | GET | `acting_user` | `{stages: [{name, label, type, color}], sources: [], segments: [], departments: [{name, lead_type, is_active, assignment, stale_after_days, call_batches_enabled, is_head, is_viewer, is_member}], lead_types: [], owners: [{email, full_name}], territories: [], industries: [], org_sizes: [], states: [], kerala_districts: [], districts_by_state: {state: [district]}, can_call}` (§2.12) |
 | `list_leads` | GET | `search?`, `stage?`, `owner?`, `segment?`, `source?`, `temperature?` (Hot / Warm / Cold), `industry?`, `state?`, `district?`, `org_size?` (each a value or a list, §2.14), `last_call_result?` (a value or a list, §2.16), `metric?` with `period?` / `from_date?` / `to_date?` (§2.4), `view` (`all` / `mine` (owned, created or collected through the Lead Bank) / `call_today` / `follow_up` / `called` (called at least once, last called first; `from_date` / `to_date` without a `metric` keep the leads last called in those days), default `all`), `mine?` (any view kept to the leads they own or created), `created_by_me?` (only the leads they created or collected through the Lead Bank, owned by anyone: read only for them), `due?` (with `follow_up`: the leads whose earliest open follow-up is `overdue`, `today`, `tomorrow`, `week` (2 to 7 days on) or `later`; without it `follow_up` is overdue and today), `due_from?` / `due_to?` (with `follow_up` or `mine`; either may be left out: the leads whose earliest open follow-up falls in those days, earliest first; on `follow_up` they take the place of `due`; the end before the start is refused), `start` (0), `page_length` (20, at most 100), `acting_user` | `{rows: [Row], total}` |
 | `get_follow_up_counts` | GET | `owner?`, `mine?`, `acting_user` | `{overdue, today, tomorrow, week, later}`: how many leads the acting user may see have their earliest open follow-up in each, as `list_leads(view="follow_up", due=…)` lists them |
-| `get_overview` | GET | `period` (`week` / `month` / `quarter` / `custom`; default `month`, or `custom` when dates are sent), `from_date?`, `to_date?` (custom), `owner?`, `source?`, `department?` (only the leads of that lead source and lead department, the AI's counts too; said back as `narrowed: {source, department}`, because an older TBO Smart drops arguments it doesn't know), `stages_on?` (a date: `pipeline` and `open` / `open_value` as the leads stood at the end of that day; said back as `stages_on`, null without it), `acting_user` | Overview (§2.4) |
+| `get_overview` | GET | `period` (`week` / `month` / `quarter` / `custom`; default `month`, or `custom` when dates are sent), `from_date?`, `to_date?` (custom), `owner?`, `source?`, `department?` (only the leads of that lead source and lead department, the AI's counts too; said back as `narrowed: {source, department, company}`, because an older TBO Smart drops arguments it doesn't know), `stages_on?` (a date: `pipeline` and `open` / `open_value` as the leads stood at the end of that day; said back as `stages_on`, null without it), `acting_user` | Overview (§2.4) |
 | `get_lead_intake` | GET | `from_date?`, `to_date?` (default today, at most 62 days), `owner?`, `acting_user` | Intake (§2.4.1) |
 | `get_proposal_money` | GET | `period`, `from_date?`, `to_date?`, `owner?` (as `get_overview`), `acting_user` (the integration user may leave it out: the whole site, for the hub's Divisions page) | Money (§2.8) |
 | `get_sales_activity` | GET | `from_date?`, `to_date?` (default this month), `acting_user?` (§2.5) | `{from_date, to_date, currency, people: [Activity]}` |
@@ -1063,7 +1080,7 @@ from X to Y by <user>", "X marked Wrong number by <user>", "Number removed: X by
 `get_lead_analysis` (GET; `period?`, `from_date?`, `to_date?`, `owner?`, `source?`, `department?`,
 `acting_user`; with `source` or `department` only the batch calls and logged calls on leads of that
 lead source and lead department count, and the lead quality only those leads, said back as
-`narrowed: {source, department}`; `period` and
+`narrowed: {source, department, company}`; `period` and
 the sales scope exactly as `get_overview`: a salesperson sees their own, a head their team, a
 manager everyone; 403 for an `owner` outside it). One response holds every grouping, so the hub's
 switch needs no second request.
@@ -1572,6 +1589,10 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.47 (2026-12-22):** one company per call (§1): `erp_company` keeps a call's leads, deals
+  and figures to that company, refuses a company the acting user may not read, and gives a new
+  lead that company. `narrowed` gains `company`.
 
 - **v1.46 (2026-12-21):** invoices made by hand (§2.8.1): a lead's billing and the money's
   `invoiced` also count invoices with no Sales Order that are to the lead's deal or to the
