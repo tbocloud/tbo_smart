@@ -37,7 +37,9 @@ and every change to the API updates it in the same pull request.
   one company (their User Permissions on Company), else the default sales company unless it is a
   group; when neither gives one it is refused ("Pick the company this lead is for"), since
   ERPNext refuses a lead in a group company (`company_scope.lead_company`, v1.49). `acting_as` reads it from the request, so no
-  method lists it.
+  method lists it. It reads it before switching to the acting user: `frappe.set_user` empties
+  `frappe.form_dict`, so read after it the company was always missing and an integration call
+  answered for every company (fixed in v1.50).
   Not kept to it yet: what is counted per person rather than per lead (the daily report's calls
   and follow-ups done), the Business overview's invoices, collections, outstanding and profit,
   duplicates (they still name a match in another company), the Lead Bank, the lead mirror, and
@@ -1595,6 +1597,11 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.50 (2026-12-22):** `erp_company` works for the hub (§1, "One company"): `acting_as`
+  read it after `frappe.set_user`, which empties the request's `form_dict`, so a call the
+  integration user made for a person always answered for every company, and a company that
+  doesn't exist wasn't refused.
 
 - **v1.49 (2026-12-22):** a new lead is never booked to a group company, which ERPNext refuses:
   a Lead Bank lead (§2.22) goes to its region's company (`lead-bank.md` §2), and `create_lead`
