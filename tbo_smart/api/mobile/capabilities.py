@@ -18,6 +18,8 @@ from tbo_smart.tbo_smart.doctype.tbo_quotation_approval_settings.tbo_quotation_a
 from tbo_smart.telephony.calls import can_call
 
 HR_APPROVER_ROLES = {"HR Manager", "HR User"}
+# who sees a company's whole org chart; everyone else sees their own line and the people below
+ORG_ADMIN_ROLES = {"HR Manager", "HR User", "System Manager"}
 CRM_ROLES = {"Sales User", "Sales Manager", "System Manager"}
 CRM_MANAGER_ROLES = {"Sales Manager", "System Manager"}
 # The `scope` a caller may pass for each crm_scope, narrowest first.
@@ -55,9 +57,17 @@ def get_capabilities() -> frappe._dict:
 	crm = bool(roles & CRM_ROLES)
 	crm_manager = crm and bool(roles & CRM_MANAGER_ROLES)
 	crm_scope = get_crm_scope(user, roles) if crm else None
+	org_admin = bool(roles & ORG_ADMIN_ROLES)
 	return frappe._dict(
 		{
 			"ess": bool(employee),
+			# v1.13: HR policies, org chart, photo approvals, customer visits (docs/tbo-smart-api-ess-crm.md §12)
+			"hr_policies": bool(employee),
+			"org_chart": bool(employee) or org_admin,
+			"org_scope": "company" if org_admin else ("own" if employee else None),
+			"approve_photo": bool(roles & HR_APPROVER_ROLES),
+			"visits": crm,
+			"visits_team": crm and crm_scope in ("team", "all"),
 			"checkin_allowed": checkin_allowed,
 			"geolocation_required": checkin_allowed
 			and bool(cint(frappe.db.get_single_value("HR Settings", "allow_geolocation_tracking"))),

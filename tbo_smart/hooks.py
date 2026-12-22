@@ -334,8 +334,12 @@ scheduler_events = {
 	"cron": {
 		# Phase 2 (receivables): digest at 08:00, reminders at 09:00, site time
 		"0 8 * * *": ["tbo_smart.finance.digest.send_digest"],
+		# customer visits nobody checked out of yesterday
+		"10 0 * * *": ["tbo_smart.api.mobile.visits.close_forgotten_visits"],
 		# AI runs leads: drafts for leads gone quiet, before the 09:30 digest
 		"0 9 * * *": [
+			# HR policies posted for today, and reminders to those who haven't acknowledged
+			"tbo_smart.hr_policy.run_policy_notifications",
 			"tbo_smart.finance.reminders.run_reminders",
 			"tbo_smart.smart_leads.autopilot.nudge_stale_leads",
 		],

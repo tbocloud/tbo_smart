@@ -1,0 +1,309 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-22 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "employee",
+  "employee_name",
+  "user",
+  "company",
+  "column_break_party",
+  "party_type",
+  "party",
+  "party_name",
+  "purpose",
+  "status",
+  "section_check_in",
+  "check_in_time",
+  "check_in_latitude",
+  "check_in_longitude",
+  "check_in_accuracy",
+  "column_break_check_in",
+  "check_in_place",
+  "distance_from_party",
+  "mocked_location",
+  "check_in_photo",
+  "section_check_out",
+  "check_out_time",
+  "check_out_latitude",
+  "check_out_longitude",
+  "check_out_accuracy",
+  "column_break_check_out",
+  "check_out_place",
+  "duration_minutes",
+  "section_outcome",
+  "outcome",
+  "next_follow_up",
+  "column_break_outcome",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Series",
+   "options": "VISIT-.YYYY.-",
+   "default": "VISIT-.YYYY.-",
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "label": "Employee",
+   "options": "Employee",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Sales Person",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_party",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "party_type",
+   "fieldtype": "Select",
+   "label": "Party Type",
+   "options": "Lead\nCustomer",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "party",
+   "fieldtype": "Dynamic Link",
+   "label": "Party",
+   "options": "party_type",
+   "reqd": 1,
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "party_name",
+   "fieldtype": "Data",
+   "label": "Customer / Lead",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "purpose",
+   "fieldtype": "Select",
+   "label": "Purpose",
+   "options": "Demo\nFollow-up\nCollection\nSupport\nOther",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "In Progress\nCompleted\nAuto-closed",
+   "default": "In Progress",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "section_check_in",
+   "fieldtype": "Section Break",
+   "label": "Check-in"
+  },
+  {
+   "fieldname": "check_in_time",
+   "fieldtype": "Datetime",
+   "label": "Check-in Time",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "check_in_latitude",
+   "fieldtype": "Float",
+   "label": "Latitude",
+   "precision": "6",
+   "read_only": 1
+  },
+  {
+   "fieldname": "check_in_longitude",
+   "fieldtype": "Float",
+   "label": "Longitude",
+   "precision": "6",
+   "read_only": 1
+  },
+  {
+   "fieldname": "check_in_accuracy",
+   "fieldtype": "Float",
+   "label": "Accuracy (m)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_check_in",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "check_in_place",
+   "fieldtype": "Small Text",
+   "label": "Place",
+   "read_only": 1
+  },
+  {
+   "fieldname": "distance_from_party",
+   "fieldtype": "Float",
+   "label": "Distance From Saved Location (m)",
+   "read_only": 1,
+   "description": "Only when the lead has a saved location."
+  },
+  {
+   "fieldname": "mocked_location",
+   "fieldtype": "Check",
+   "label": "Mock Location Reported",
+   "read_only": 1,
+   "description": "The phone said the location came from a mock-location app (Android only)."
+  },
+  {
+   "fieldname": "check_in_photo",
+   "fieldtype": "Attach Image",
+   "label": "Photo",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_check_out",
+   "fieldtype": "Section Break",
+   "label": "Check-out"
+  },
+  {
+   "fieldname": "check_out_time",
+   "fieldtype": "Datetime",
+   "label": "Check-out Time",
+   "read_only": 1
+  },
+  {
+   "fieldname": "check_out_latitude",
+   "fieldtype": "Float",
+   "label": "Latitude",
+   "precision": "6",
+   "read_only": 1
+  },
+  {
+   "fieldname": "check_out_longitude",
+   "fieldtype": "Float",
+   "label": "Longitude",
+   "precision": "6",
+   "read_only": 1
+  },
+  {
+   "fieldname": "check_out_accuracy",
+   "fieldtype": "Float",
+   "label": "Accuracy (m)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_check_out",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "check_out_place",
+   "fieldtype": "Small Text",
+   "label": "Place",
+   "read_only": 1
+  },
+  {
+   "fieldname": "duration_minutes",
+   "fieldtype": "Int",
+   "label": "Duration (Minutes)",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "section_outcome",
+   "fieldtype": "Section Break",
+   "label": "Outcome"
+  },
+  {
+   "fieldname": "outcome",
+   "fieldtype": "Select",
+   "label": "Outcome",
+   "options": "\nInterested\nNeeds a quote\nCall back later\nNot interested\nOther",
+   "read_only": 1
+  },
+  {
+   "fieldname": "next_follow_up",
+   "fieldtype": "Date",
+   "label": "Next Follow-up",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_outcome",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-22 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tbo Smart",
+ "name": "TBO Customer Visit",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "share": 1,
+   "write": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "role": "Sales Manager"
+  },
+  {
+   "read": 1,
+   "print": 1,
+   "role": "Sales User",
+   "if_owner": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "autoname": "naming_series:",
+ "title_field": "party_name",
+ "search_fields": "employee_name,party_name"
+}

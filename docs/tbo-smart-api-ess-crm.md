@@ -1102,7 +1102,71 @@ They need a site with **erpnext and hrms** installed and `allow_tests` on:
 `bench --site <site> run-tests --app tbo_smart`. CI (`.github/workflows/ci.yml`) installs
 those apps on Frappe version-15, and a second job adds the crm app for the cutover's tests.
 
+## 11. HR policies, org chart, leave calendar, photos and visits (v1.13)
+
+### 11.1 HR policies: `tbo_smart.api.mobile.hr_policy` (capability `hr_policies`)
+
+HR writes a **TBO HR Policy** (company, optional department, posting date, text and/or a PDF,
+"acknowledgement required", reminder days) and submits it. On the posting date the active
+employees of that company (and department) get an alert (Notification Log, so push and
+email follow the user's settings). Each acknowledges once (**TBO HR Policy Acknowledgement**).
+The form shows the acknowledged and pending employees and a "Send reminder to pending"
+button; one automatic reminder goes after the reminder days (09:00 job). A new version is
+an amendment (cancel, amend, submit): everyone acknowledges it again.
+
+| Method | Verb | Notes |
+|---|---|---|
+| `get_policies()` | GET | my company's posted policies: `[{id, title, version, posting_date, effective_from, acknowledgement_required, acknowledged_on, pending, attachment}]`, pending first |
+| `get_policy(name)` | GET | the same plus `text` (plain text); another company's policy is not found |
+| `acknowledge_policy(name, device?)` | POST | once; a second time is 409 |
+
+### 11.2 Org chart: `tbo_smart.api.mobile.people` (capability `org_chart`, `org_scope`)
+
+`org_scope` `company` (HR Manager, HR User, System Manager: the whole chart of the companies
+they work in, as approvals) or `own` (my reporting line and everyone below me, nobody else).
+
+| Method | Verb | Notes |
+|---|---|---|
+| `get_org_chart(root?, company?)` | GET | `{scope, company, companies, chain, node, children}`; nodes `{id, name, designation, department, image, reports, phone, email}`; an employee outside my scope is not found |
+| `search_org_chart(query, company?)` | GET | up to 20 nodes I may see |
+
+### 11.3 Team leave calendar: `people.get_team_leave_calendar(year, month)` (`approve_leave`)
+
+Open, approved and rejected leave touching the month that I approve (HR: every leave of
+my companies): `[{id, employee, employee_name, image, leave_type, from_date, to_date,
+half_day, half_day_date, days, status, reason, can_decide}]`. Deciding is
+`manager.decide_approval(kind="leave")`. Employees' own calendar uses `ess.get_leave_applications`
+and `ess.get_holidays`.
+
+### 11.4 Profile photo: `people.request_photo_change(filename, content_base64)`
+
+The employee sends a new photo (JPG, PNG, WEBP or HEIC, 5 MB at most); it waits for HR as a
+**TBO Photo Change Request** (a newer one withdraws the one waiting). `ess.get_me` adds
+`photo_request` (`{id, status, image, requested_on, reason}` while it waits, or for two
+weeks after a rejection). HR (`approve_photo`: HR Manager, HR User) sees `kind: "photo"` rows
+in `manager.get_approvals` (with `image` and `previous_image`) and decides them with
+`decide_approval(kind="photo")`; approving sets Employee.image and the user's image.
+
+### 11.5 Customer visits: `tbo_smart.api.mobile.visits` (capabilities `visits`, `visits_team`)
+
+| Method | Verb | Notes |
+|---|---|---|
+| `search_parties(query)` | GET | leads and customers I may read |
+| `get_active_visit()` | GET | my visit in progress or null |
+| `check_in_visit(party_type, party, purpose, photo_filename, photo_base64, latitude, longitude, accuracy?, place_name?, mocked?)` | POST | server time; the photo is required and private; one visit at a time |
+| `check_out_visit(name, outcome, notes?, next_follow_up?, latitude?, longitude?, accuracy?, place_name?)` | POST | duration in minutes; a lead gets a meeting on its timeline and the follow-up task |
+| `get_my_visits(page, page_length)` | GET | paged |
+| `get_team_visits(date?)` | GET | `visits_team` (sales managers): the day's visits of my sales team (or all, with all-sales scope) of my companies, with check-in and check-out coordinates |
+| `get_visit(name)` | GET | one visit with `photo` (mine, or one I lead) |
+
+Visits never checked out close themselves after midnight (`Auto-closed`). There is no
+tracking between check-in and check-out.
+
 ## Changelog
+
+- **v1.13 (2026-12-22):** HR policies, org chart, team leave calendar, profile photo approval and
+  customer visits (§11). New capabilities `hr_policies`, `org_chart`, `org_scope`, `approve_photo`,
+  `visits`, `visits_team`; `ess.get_me` adds `photo_request`; approvals add `kind: "photo"`.
 
 - **v1.12 (2026-11-13):** one lead per number (`lead-departments.md` §6). `crm.create_lead`
   refuses a lead with the same number even with `force`; the 409 body adds `number_taken`

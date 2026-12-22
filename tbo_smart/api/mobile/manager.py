@@ -367,10 +367,15 @@ def get_approvals() -> list[dict]:
 	Uses the HRMS PWA queries: without a workflow, documents where I am the approver (HR
 	Manager and HR User: every open one they can read); with a workflow, documents in
 	states my roles can move. Each kind only for approve_leave / approve_expense /
-	approve_advance.
+	approve_advance. v1.13: profile photo changes waiting for HR (approve_photo).
 	"""
 	capabilities = get_capabilities()
-	if not (capabilities.approve_leave or capabilities.approve_expense or capabilities.approve_advance):
+	if not (
+		capabilities.approve_leave
+		or capabilities.approve_expense
+		or capabilities.approve_advance
+		or capabilities.approve_photo
+	):
 		frappe.throw(_("Only leave, expense or advance approvers have approvals."), frappe.PermissionError)
 	user = frappe.session.user
 	employee = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name") or ""
@@ -388,6 +393,11 @@ def get_approvals() -> list[dict]:
 		+ [serialize_advance_approval(row) for row in advances]
 	)
 	approvals = in_my_companies(approvals)
+	if capabilities.approve_photo:
+		from tbo_smart.api.mobile.people import photo_approvals
+
+		# already of my companies only
+		approvals += photo_approvals()
 	return sorted(approvals, key=lambda row: str(row["submitted"]), reverse=True)
 
 
@@ -456,8 +466,14 @@ def decide_approval(kind: str, name: str, approve: bool, reason: str | None = No
 	no rejected state for it. A rejection needs a reason; it is added to the document as a
 	comment.
 	"""
+	if kind == "photo":
+		from tbo_smart.api.mobile.people import decide_photo
+
+		if not cint(approve) and not (reason or "").strip():
+			frappe.throw(_("Give a reason for the rejection."))
+		return decide_photo(name, cint(approve), reason)
 	if kind not in APPROVAL_DOCTYPES:
-		frappe.throw(_("Kind must be leave, expense or advance."))
+		frappe.throw(_("Kind must be leave, expense, advance or photo."))
 	require(f"approve_{kind}", _("You do not approve {0}.").format(_(APPROVAL_DOCTYPES[kind][0])))
 	approve = cint(approve)
 	if not approve and not (reason or "").strip():
