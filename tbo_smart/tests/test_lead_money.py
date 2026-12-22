@@ -311,13 +311,15 @@ class TestCollections(LeadMoneyTestCase):
 		(payment,) = row["payments"]
 		self.assertEqual((payment["amount"], payment["advance"]), (paid, False))
 
-		# the money totals count it in the month it was posted, and not in another
-		self.assertEqual(self.money()["totals"]["invoiced"], total)
+		# the money totals count it in the month it was posted, and not in another; the receipt
+		# against the invoice is collected
+		totals = self.money()["totals"]
+		self.assertEqual((totals["invoiced"], totals["advances"]), (total, paid))
 		last_month = getdate(add_months(get_first_day(nowdate()), -1))
 		earlier = self.money(
 			period="custom", from_date=str(last_month), to_date=str(add_days(get_first_day(nowdate()), -1))
 		)
-		self.assertEqual(earlier["totals"]["invoiced"], 0)
+		self.assertEqual((earlier["totals"]["invoiced"], earlier["totals"]["advances"]), (0, 0))
 
 		# past its due date and still owed: overdue
 		frappe.db.set_value("Sales Invoice", invoice.name, "due_date", add_days(nowdate(), -1))
@@ -363,6 +365,29 @@ class TestCollections(LeadMoneyTestCase):
 		# both count in the period's invoiced money; the other customer's doesn't
 		result = self.money(period="custom", from_date=add_days(nowdate(), -1), to_date=nowdate())
 		self.assertEqual(result["totals"]["invoiced"], flt(total(by_deal) + total(by_customer), 2))
+		# the receipt for the invoice made by hand is collected
+		self.assertEqual(result["totals"]["advances"], total(by_customer))
+
+	def test_an_advance_pulled_into_the_invoice_is_collected_once(self):
+		frappe.set_user(BDE)
+		name = save_lead_quotation(self.lead, SERVICE, 100000)["name"]
+		lead_quotation.mark_sent(name, "Manual", follow_up_days=0)
+		lead_quotation.set_quote_status(name, ACCEPTED)
+		order = lead_quotation.make_sales_order(name)["sales_order"]
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc("Sales Order", order)
+		doc.submit()
+		advance = flt(flt(doc.base_grand_total) * 0.4, 2)
+		make_receipt("Sales Order", order, advance)
+		# the invoice pulls the advance in: ERPNext moves the receipt's allocation onto the invoice
+		invoice = make_invoice_from_order(order, submit=False)
+		invoice.allocate_advances_automatically = 1
+		invoice.set_advances()
+		invoice.save()
+		invoice.submit()
+		self.assertTrue(invoice.advances)
+		frappe.set_user(HUB)
+		self.assertEqual(self.money()["totals"]["advances"], advance)
 
 	def test_a_lead_with_no_quotation_or_order_has_no_billing(self):
 		self.assertIsNone(hub.get_lead(self.lead, acting_user=BDE)["billing"])

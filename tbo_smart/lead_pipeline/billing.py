@@ -18,6 +18,7 @@ from tbo_smart.lead_pipeline.dashboard import company_currency
 from tbo_smart.lead_pipeline.money import (
 	invoice_lines,
 	invoice_outstanding,
+	invoice_payments,
 	invoice_total,
 	manual_lines,
 	orders_of,
@@ -155,58 +156,4 @@ def invoice_items(lines: list[str]) -> dict:
 				"amount": flt(row.base_net_amount, 2),
 			}
 		)
-	return found
-
-
-def invoice_payments(invoices: list[str]) -> dict:
-	"""{invoice: [{entry, posting_date, mode, reference_no, amount (the invoice's currency),
-	advance}]}, oldest first: submitted receipts naming the invoice, and advances pulled into it.
-	ERPNext may move an advance's allocation onto the invoice, so each receipt counts once."""
-	Entry = frappe.qb.DocType("Payment Entry")
-	Reference = frappe.qb.DocType("Payment Entry Reference")
-	Advance = frappe.qb.DocType("Sales Invoice Advance")
-	fields = (Entry.name.as_("entry"), Entry.posting_date, Entry.mode_of_payment, Entry.reference_no)
-	direct = (
-		frappe.qb.from_(Reference)
-		.join(Entry)
-		.on(Entry.name == Reference.parent)
-		.select(*fields, Reference.reference_name.as_("invoice"), Reference.allocated_amount.as_("amount"))
-		.where(
-			(Reference.parenttype == "Payment Entry")
-			& (Reference.reference_doctype == "Sales Invoice")
-			& Reference.reference_name.isin(invoices)
-			& (Entry.docstatus == 1)
-			& (Entry.payment_type == "Receive")
-		)
-	).run(as_dict=True)
-	advances = (
-		frappe.qb.from_(Advance)
-		.join(Entry)
-		.on(Entry.name == Advance.reference_name)
-		.select(*fields, Advance.parent.as_("invoice"), Advance.allocated_amount.as_("amount"))
-		.where(
-			(Advance.parenttype == "Sales Invoice")
-			& Advance.parent.isin(invoices)
-			& (Advance.reference_type == "Payment Entry")
-			& (Advance.allocated_amount > 0)
-			& (Entry.docstatus == 1)
-		)
-	).run(as_dict=True)
-	found, seen = {}, set()
-	for row, advance in [*((row, False) for row in direct), *((row, True) for row in advances)]:
-		if (row.invoice, row.entry) in seen:
-			continue
-		seen.add((row.invoice, row.entry))
-		found.setdefault(row.invoice, []).append(
-			{
-				"entry": row.entry,
-				"posting_date": row.posting_date,
-				"mode": row.mode_of_payment,
-				"reference_no": row.reference_no,
-				"amount": flt(row.amount),
-				"advance": advance,
-			}
-		)
-	for rows in found.values():
-		rows.sort(key=lambda payment: getdate(payment["posting_date"]))
 	return found

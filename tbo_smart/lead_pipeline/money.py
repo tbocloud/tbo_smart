@@ -7,8 +7,11 @@ Where the money is read from (ERPNext v15):
 
 - **A lead's Sales Orders:** submitted orders whose deal (`opportunity`) was made from the lead,
   or whose items come from one of the lead's quotations (`Sales Order Item.prevdoc_docname`).
-- **Advances received** in the period: customer receipts (Payment Entry, Receive, submitted)
-  allocated to those orders, by the receipt's posting date.
+- **Collected** in the period (`advances`): customer receipts (Payment Entry, Receive, submitted),
+  by the receipt's posting date, allocated to those orders or naming the scope's invoices (on
+  the orders and made by hand), and advances pulled into those invoices; an invoice's receipts
+  at the scope's share of it, as `invoiced`. ERPNext moves an advance's allocation from the
+  order to the invoice that pulls it in, so each receipt counts once.
 - **Received on an order:** the larger of its `advance_paid` and what its invoices have been
   paid (each invoice's paid share, split over the orders its items come from). Payment Schedule
   `paid_amount` is left aside: ERPNext fills it only when a receipt names the payment term.
@@ -53,6 +56,7 @@ class ProposalMoney(LeadOverview):
 	def build_money(self) -> dict:
 		self.today = getdate(today())
 		orders = self.lead_orders()
+		lines = [*invoice_lines(list(orders)), *manual_lines(self.lead_criterion(), self.Lead)]
 		splits = self.splits(orders)
 		sent = self.sent_proposals()
 		won = [row.name for row in self.closed_rows("Won")]
@@ -66,8 +70,8 @@ class ProposalMoney(LeadOverview):
 				"unpriced_sent": sent["unpriced"],
 				"won": len(won),
 				"won_value": self.won_value(won),
-				"advances": self.advances(list(orders)),
-				"invoiced": self.invoiced(list(orders)),
+				"advances": self.collected(list(orders), lines),
+				"invoiced": self.invoiced(lines),
 				"to_collect": flt(sum(row["outstanding"] for row in splits), 2),
 				"overdue": flt(sum(row["outstanding"] for row in splits if row["status"] == OVERDUE), 2),
 			},
@@ -102,17 +106,35 @@ class ProposalMoney(LeadOverview):
 		"""{sales order: its row and lead} for the leads in scope."""
 		return orders_of(self.lead_criterion(), self.Lead)
 
-	def advances(self, orders: list[str]) -> float:
-		"""Receipts allocated to these orders, posted in the period, in the company currency."""
+	def collected(self, orders: list[str], lines: list) -> float:
+		"""Receipts posted in the period, in the company currency: allocated to these orders, and
+		naming or pulled into the invoices of these `lines`, each at the lines' share of it."""
+		on_orders = self.order_receipts(orders)
+		shares, rates = {}, {}
+		for line in lines:
+			shares[line.invoice] = shares.get(line.invoice, 0.0) + line.share
+			rates[line.invoice] = flt(line.conversion_rate) or 1
+		on_invoices = 0.0
+		for invoice, payments in invoice_payments(list(shares)).items():
+			for payment in payments:
+				# an advance still allocated to its order is counted there
+				if payment["advance"] and payment["entry"] in on_orders:
+					continue
+				if self.from_date <= getdate(payment["posting_date"]) < self.end:
+					on_invoices += payment["amount"] * rates[invoice] * shares[invoice]
+		return flt(sum(on_orders.values()) + on_invoices, 2)
+
+	def order_receipts(self, orders: list[str]) -> dict:
+		"""{receipt: its amount allocated to these orders, company currency}, posted in the period."""
 		if not orders:
-			return 0.0
+			return {}
 		Entry = frappe.qb.DocType("Payment Entry")
 		Reference = frappe.qb.DocType("Payment Entry Reference")
 		rows = (
 			frappe.qb.from_(Reference)
 			.join(Entry)
 			.on(Entry.name == Reference.parent)
-			.select(Reference.allocated_amount, Entry.source_exchange_rate)
+			.select(Entry.name, Reference.allocated_amount, Entry.source_exchange_rate)
 			.where(
 				(Reference.parenttype == "Payment Entry")
 				& (Reference.reference_doctype == SALES_ORDER)
@@ -122,12 +144,15 @@ class ProposalMoney(LeadOverview):
 				& self.in_range(Entry.posting_date)
 			)
 		).run()
-		return flt(sum(flt(amount) * (flt(rate) or 1) for amount, rate in rows), 2)
+		found = {}
+		for entry, amount, rate in rows:
+			found[entry] = found.get(entry, 0.0) + flt(amount) * (flt(rate) or 1)
+		return found
 
-	def invoiced(self, orders: list[str]) -> float:
-		"""What was invoiced in the period, in the company currency: on these orders, and by hand
-		for the scope's leads (`manual_lines`); each invoice at its lines' share of its total."""
-		lines = [*invoice_lines(orders), *manual_lines(self.lead_criterion(), self.Lead)]
+	def invoiced(self, lines: list) -> float:
+		"""What was invoiced in the period, in the company currency: the invoices of these `lines`
+		(on the scope's orders, and by hand for its leads: `manual_lines`), each at the lines'
+		share of its total."""
 		return flt(
 			sum(
 				line.share * invoice_total(line)
@@ -511,6 +536,62 @@ def invoice_total(row) -> float:
 def invoice_outstanding(row) -> float:
 	"""What is still owed on the invoice, in the company currency."""
 	return flt(row.outstanding_amount) * (flt(row.conversion_rate) or 1)
+
+
+def invoice_payments(invoices: list[str]) -> dict:
+	"""{invoice: [{entry, posting_date, mode, reference_no, amount (the invoice's currency),
+	advance}]}, oldest first: submitted receipts naming the invoice, and advances pulled into it.
+	ERPNext may move an advance's allocation onto the invoice, so each receipt counts once."""
+	if not invoices:
+		return {}
+	Entry = frappe.qb.DocType("Payment Entry")
+	Reference = frappe.qb.DocType("Payment Entry Reference")
+	Advance = frappe.qb.DocType("Sales Invoice Advance")
+	fields = (Entry.name.as_("entry"), Entry.posting_date, Entry.mode_of_payment, Entry.reference_no)
+	direct = (
+		frappe.qb.from_(Reference)
+		.join(Entry)
+		.on(Entry.name == Reference.parent)
+		.select(*fields, Reference.reference_name.as_("invoice"), Reference.allocated_amount.as_("amount"))
+		.where(
+			(Reference.parenttype == "Payment Entry")
+			& (Reference.reference_doctype == "Sales Invoice")
+			& Reference.reference_name.isin(invoices)
+			& (Entry.docstatus == 1)
+			& (Entry.payment_type == "Receive")
+		)
+	).run(as_dict=True)
+	advances = (
+		frappe.qb.from_(Advance)
+		.join(Entry)
+		.on(Entry.name == Advance.reference_name)
+		.select(*fields, Advance.parent.as_("invoice"), Advance.allocated_amount.as_("amount"))
+		.where(
+			(Advance.parenttype == "Sales Invoice")
+			& Advance.parent.isin(invoices)
+			& (Advance.reference_type == "Payment Entry")
+			& (Advance.allocated_amount > 0)
+			& (Entry.docstatus == 1)
+		)
+	).run(as_dict=True)
+	found, seen = {}, set()
+	for row, advance in [*((row, False) for row in direct), *((row, True) for row in advances)]:
+		if (row.invoice, row.entry) in seen:
+			continue
+		seen.add((row.invoice, row.entry))
+		found.setdefault(row.invoice, []).append(
+			{
+				"entry": row.entry,
+				"posting_date": row.posting_date,
+				"mode": row.mode_of_payment,
+				"reference_no": row.reference_no,
+				"amount": flt(row.amount),
+				"advance": advance,
+			}
+		)
+	for rows in found.values():
+		rows.sort(key=lambda payment: getdate(payment["posting_date"]))
+	return found
 
 
 def received_on(orders: dict) -> dict:

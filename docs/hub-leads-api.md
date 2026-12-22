@@ -430,7 +430,7 @@ Split = {lead, lead_name, company_name, lead_owner, owner_name,
 | `proposals_value` | the total of the quotations sent in the period, each lead at the last one |
 | `unpriced_sent` | leads sent a proposal in the period without a quotation sent: no value, so not in `proposals_value` |
 | `won`, `won_value` | as the overview: leads won in the period and their worth |
-| `advances` | customer receipts (Payment Entry, Receive, submitted) allocated to the scope's Sales Orders, posted in the period |
+| `advances` | collected: customer receipts (Payment Entry, Receive, submitted) posted in the period, allocated to the scope's Sales Orders or naming its invoices (on those orders and made by hand), and advances pulled into those invoices; an invoice's receipts at the scope's share of it, as `invoiced`. ERPNext moves an advance's allocation from the order to the invoice that pulls it in, so each receipt counts once |
 | `invoiced` | Sales Invoices (submitted, returns left out) posted in the period, made from the scope's Sales Orders or made by hand for the scope's leads (§2.8.1, *Which orders and invoices*): each invoice's total (rounded, else grand) in the company currency, at the part of its net total on the lines counted. The hub's *Invoiced value* sales target counts it |
 | `to_collect`, `overdue`, `by_month` | the splits' outstanding now (not the period): overdue, by due month, later and undated |
 
