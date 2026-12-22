@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.47
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.48
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -41,6 +41,9 @@ and every change to the API updates it in the same pull request.
   the HR and Finance reports (the default company's).
   Before v1.47 the argument was dropped and nothing was kept to one company: a lead with no
   `company` passes a User Permission on Company, so the hub showed every company's leads.
+  A lead with no company shows in no company, so the patch `v1.fill_lead_company` (v1.48) gives
+  each one its owner's company (`lead_owner`, else who created it): the one Company their User
+  Permissions allow, else the default sales company. Its `modified` is left as it was.
 - **TBO Smart** (the mobile app) reaches the overview and the AI methods through
   `tbo_smart.api.mobile.leads`, which calls these as the signed-in person behind the app's `crm`
   capability (`tbo-smart-api-ess-crm.md` §6.5).
@@ -1589,6 +1592,9 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.48 (2026-12-22):** the patch `v1.fill_lead_company` gives every lead with no `company`
+  its owner's company, else the default sales company (§1, "One company").
 
 - **v1.47 (2026-12-22):** one company per call (§1): `erp_company` keeps a call's leads, deals
   and figures to that company, refuses a company the acting user may not read, and gives a new
