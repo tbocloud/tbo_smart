@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.48
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.49
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -1592,6 +1592,10 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.49 (2026-12-22):** a Lead Bank lead (§2.22) is booked to its region's company, never a
+  group company (`lead-bank.md` §2), which ERPNext refused; the fill patch (v1.48) no longer
+  gives leads a default sales company that is a group.
 
 - **v1.48 (2026-12-22):** the patch `v1.fill_lead_company` gives every lead with no `company`
   its owner's company, else the default sales company (§1, "One company").

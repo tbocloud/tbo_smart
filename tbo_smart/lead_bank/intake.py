@@ -11,7 +11,7 @@ from frappe import _
 from frappe.utils import escape_html, get_fullname, getdate, now_datetime
 
 from tbo_smart import lead_source
-from tbo_smart.lead_bank import REGION_INFO, check_region, department_for, detect_region
+from tbo_smart.lead_bank import REGION_INFO, check_region, company_for, department_for, detect_region
 from tbo_smart.lead_pipeline import lead_category, lead_place
 from tbo_smart.lead_pipeline.proposal_media import decode
 from tbo_smart.lead_pipeline.setup import MANAGEMENT_ROLE, STAFF_REFERRAL
@@ -212,6 +212,8 @@ def submit(user: str, data, photos) -> dict:
 	department = department_for(region)
 	lead = frappe.new_doc("Lead")
 	lead.update(lead_values(user, data, region, department))
+	if company := company_for(region):
+		lead.company = company
 	if SELLER_ROLES & set(frappe.get_roles(user)):
 		# a salesperson works what they find
 		lead.lead_owner = user

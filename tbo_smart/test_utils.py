@@ -544,8 +544,9 @@ def leads_as_they_were():
 		frappe.flags.tbo_cutover = before
 
 
-def make_company(name: str, abbr: str) -> str:
-	"""A Company besides the default one, in INR, for tests that keep leads to one company."""
+def make_company(name: str, abbr: str, **fields) -> str:
+	"""A Company besides the default one, in India and INR unless `fields` say otherwise (country,
+	default_currency, is_group), for tests that keep leads to one company."""
 	if not frappe.db.exists("Company", name):
 		frappe.get_doc(
 			{
@@ -554,6 +555,7 @@ def make_company(name: str, abbr: str) -> str:
 				"abbr": abbr,
 				"default_currency": "INR",
 				"country": "India",
+				**fields,
 			}
 		).insert(ignore_permissions=True)
 	return name

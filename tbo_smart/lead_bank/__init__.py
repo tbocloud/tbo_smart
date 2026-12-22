@@ -2,7 +2,7 @@
 referral on the money collected when it is won.
 
 This file is the one home of the regions: how a phone number or a GPS fix names one, and what
-each earns and which department takes its leads.
+each earns, which department takes its leads and which company they are booked to.
 """
 
 import re
@@ -10,6 +10,7 @@ import re
 import frappe
 from frappe.utils import flt
 
+from tbo_smart.finance import get_default_company
 from tbo_smart.lead_pipeline import setting
 from tbo_smart.sales.departments import DEPARTMENT
 
@@ -113,6 +114,25 @@ def cap() -> float:
 	"""The most one lead can earn in referral, in the company currency; 0 is no cap."""
 	value = setting("referral_cap")
 	return DEFAULT_CAP if value is None else flt(value)
+
+
+def company_for(region: str) -> str | None:
+	"""The company the region's leads are booked to: a company (never a group) in the region's
+	country, the default sales company when it is one of several there; else the default sales
+	company when it isn't a group. None leaves it to ERPNext's default. Left to that, a lead got
+	the site's default company, which on a group of companies is the group, and ERPNext refuses
+	a lead in a group company."""
+	in_country = frappe.get_all(
+		"Company", filters={"country": REGION_INFO[region]["country"], "is_group": 0}, pluck="name"
+	)
+	default = get_default_company()
+	if default in in_country:
+		return default
+	if len(in_country) == 1:
+		return in_country[0]
+	if default and not frappe.db.get_value("Company", default, "is_group"):
+		return default
+	return None
 
 
 def department_for(region: str) -> str | None:

@@ -3,7 +3,8 @@
 From v1.47 a hub call kept to one company shows only that company's leads, so a lead with no
 company would show in none. Each such lead gets its owner's company: the one Company their User
 Permissions allow (the hub gives each member of a company one). A lead whose owner has no such
-permission, or several, gets the default sales company (`finance.get_default_company`).
+permission, or several, gets the default sales company (`finance.get_default_company`), unless
+it is a group company: ERPNext refuses a lead in one, so such a lead is left without a company.
 
 The owner is `lead_owner`, else whoever created the lead. Leads are updated in place, their
 `modified` left as it was, so lists keep their order and the hub's lead mirror sees no change.
@@ -23,7 +24,8 @@ def execute():
 	owners = (frappe.qb.from_(Lead).select(owner).distinct().where(without)).run(pluck=True)
 	for user, company in owner_companies(owners).items():
 		frappe.qb.update(Lead).set(Lead.company, company).where(without & (owner == user)).run()
-	if default := get_default_company():
+	default = get_default_company()
+	if default and not frappe.db.get_value("Company", default, "is_group"):
 		frappe.qb.update(Lead).set(Lead.company, default).where(without).run()
 
 

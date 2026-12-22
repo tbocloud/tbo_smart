@@ -3,13 +3,15 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_months, get_first_day, getdate, today
 
 from tbo_smart.api import hub_commission, hub_lead_bank, hub_leads
-from tbo_smart.lead_bank import REGIONS, cap, detect_region, rate, referral
+from tbo_smart.finance import get_default_company
+from tbo_smart.lead_bank import REGIONS, cap, company_for, detect_region, rate, referral
 from tbo_smart.lead_pipeline import commission
 from tbo_smart.test_utils import (
 	LEAD_BANK_EMAIL_DOMAIN,
 	delete_lead_bank_records,
 	delete_lead_departments,
 	make_collected_lead,
+	make_company,
 	make_lead,
 	make_lead_bank_form,
 	make_lead_bank_photos,
@@ -101,6 +103,31 @@ class LeadBankCase(FrappeTestCase):
 		return hub_lead_bank.submit_lead(
 			make_lead_bank_form(**fields), make_lead_bank_photos(photos), acting_user=user
 		)
+
+
+class TestLeadBankCompany(LeadBankCase):
+	"""A Lead Bank lead is booked to its region's company, never to a group company: ERPNext
+	refuses a lead in one, and the site's default company may be the group."""
+
+	def test_a_lead_is_booked_to_the_company_of_its_region(self):
+		frappe.set_user("Administrator")
+		ksa = make_company("TBO Lead Bank KSA Co", "TLBK", country="Saudi Arabia", default_currency="SAR")
+		frappe.set_user(HUB)
+		in_ksa = self.submit(region="KSA")
+		self.assertEqual(frappe.db.get_value("Lead", in_ksa["lead"], "company"), ksa)
+		in_india = self.submit(region="India")
+		self.assertEqual(frappe.db.get_value("Lead", in_india["lead"], "company"), get_default_company())
+
+	def test_a_group_company_is_never_given(self):
+		frappe.set_user("Administrator")
+		group = make_company("TBO Lead Bank Group Co", "TLBG", is_group=1)
+		before = frappe.db.get_single_value("TBO Smart Settings", "sales_company")
+		frappe.db.set_single_value("TBO Smart Settings", "sales_company", group)
+		try:
+			for region in REGIONS:
+				self.assertNotEqual(company_for(region), group)
+		finally:
+			frappe.db.set_single_value("TBO Smart Settings", "sales_company", before)
 
 
 class TestAddALead(LeadBankCase):
