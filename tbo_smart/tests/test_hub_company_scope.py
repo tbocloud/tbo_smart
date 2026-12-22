@@ -1,6 +1,7 @@
 """One company per hub call (docs/hub-leads-api.md §1, "One company"): a call naming
 `erp_company` lists, opens, counts and creates that company's leads only, for a Sales Manager
-too, and is refused for a company the acting user may not read."""
+too, and is refused for a company the acting user may not read. On "All companies" a new lead
+gets its owner's company, never a group company."""
 
 import erpnext
 import frappe
@@ -79,6 +80,28 @@ class TestHubCompanyScope(FrappeTestCase):
 		with hub_asks_for_company(self.other):
 			name = hub.create_lead({"first_name": "Scope New"}, acting_user=SELLER)["lead"]["name"]
 		self.assertEqual(frappe.db.get_value("Lead", name, "company"), self.other)
+
+	def test_on_all_companies_a_new_lead_gets_its_owners_company(self):
+		frappe.set_user("Administrator")
+		allow_company(SELLER, self.other)
+		frappe.set_user(HUB)
+		name = hub.create_lead({"first_name": "Scope Owner's"}, acting_user=SELLER)["lead"]["name"]
+		self.assertEqual(frappe.db.get_value("Lead", name, "company"), self.other)
+
+	def test_on_all_companies_a_group_default_is_never_given(self):
+		frappe.set_user("Administrator")
+		group = make_company("TBO Scope Group Co", "TSGC", is_group=1)
+		before = frappe.db.get_single_value("TBO Smart Settings", "sales_company")
+		frappe.db.set_single_value("TBO Smart Settings", "sales_company", group)
+		frappe.set_user(HUB)
+		try:
+			# the owner has no company of their own, and the default sales company is a group
+			self.assertRaises(
+				frappe.ValidationError, hub.create_lead, {"first_name": "Scope Group"}, acting_user=SELLER
+			)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_single_value("TBO Smart Settings", "sales_company", before)
 
 	def test_a_company_the_user_may_not_read_is_refused(self):
 		frappe.set_user("Administrator")

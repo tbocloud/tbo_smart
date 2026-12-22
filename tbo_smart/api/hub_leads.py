@@ -19,6 +19,7 @@ from tbo_smart import lead_source, outreach
 from tbo_smart.api.mobile.capabilities import CRM_ROLES, get_capabilities
 from tbo_smart.api.mobile.crm import check_assignee, get_crm_users
 from tbo_smart.api.mobile.utils import get_full_names
+from tbo_smart.finance import get_default_company
 from tbo_smart.lead_pipeline import call_outcomes as lead_calls
 from tbo_smart.lead_pipeline import (
 	lead_category,
@@ -1387,8 +1388,10 @@ def create_lead(
 			)
 		lead = frappe.new_doc("Lead")
 		lead.update({"lead_owner": user, **values})
-		if company := company_scope.current():
-			lead.company = company
+		lead.company = company_scope.lead_company(owner=values.get("lead_owner") or user)
+		if not lead.company and get_default_company():
+			# left to ERPNext the lead would get the default company, a group, which it refuses
+			frappe.throw(_("Pick the company this lead is for: switch from All companies to one company."))
 		# with the owner left empty, a Round robin department gives the lead to its next member
 		lead.flags.round_robin = not values.get("lead_owner") and is_round_robin(values.get("tbo_department"))
 		lead.insert()

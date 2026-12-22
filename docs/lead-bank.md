@@ -39,6 +39,13 @@ salespeople, so it has to be one big button and a photo.
   the Sales Managers and TBO Management get a notification. A round robin department hands the lead
   to its next member; any other department keeps it unowned for its heads. (Not for a collector
   with a sales role, who owns what they add.)
+- **Company per region** (`lead_bank.company_for`, through `sales/company_scope.lead_company`,
+  2026-12-22): the lead is booked to the
+  company in the region's country (ERPNext Company `country`; never a group company), the default
+  sales company when it is one of several there; with none there, the default sales company
+  unless it is a group. Left to ERPNext, a lead got the site's default company, the group of
+  companies, which ERPNext refuses ("… is a group company. Transactions are not allowed in it"),
+  so no lead could be added.
 - **Country and state:** the country follows the region; the state (or emirate) is whatever the
   photo and the collector give, cleaned like any lead's state.
 - **Source:** "Staff referral" (made on migrate).
@@ -87,7 +94,7 @@ on the statement `referral_commission`. TBO Smart Settings: `referral_rate_india
 
 ## 7. Code
 
-`tbo_smart/lead_bank/`: `__init__.py` (regions, detection, rates, departments), `access.py` (who
+`tbo_smart/lead_bank/`: `__init__.py` (regions, detection, rates, departments, companies), `access.py` (who
 may call), `intake.py` (submit, duplicates, the pool), `referral.py` (the calculation),
 `reports.py` (my leads, the dashboard, credit, settings). `api/hub_lead_bank.py` and
 `api/hub_commission.py` are the thin API. The statement merge is `commission.add_referral`.
@@ -102,7 +109,8 @@ is Won (the hub shows it in My leads).
 `tbo_smart/tests/test_lead_bank.py` (`test_utils.make_lead_bank_*`, `make_collected_lead`,
 `make_lead_receipt`): region detection (prefix, leading zero, GPS, phone over GPS); a staff member
 with no sales role adds a lead (fields, photos, source, department, Maps link); business type to
-industry; the region choice; the pool and the manager notification; a department per region; the
+industry; the region choice; the company of the region, never a group company; the pool and the
+manager notification; a department per region; the
 refusals (no photo, no phone, unknown fields, bad photo, too many photos, unknown users); the
 duplicate keeps the first collector and adds a comment; a collector sees only their own leads and
 the leads API stays closed to them; the five statuses; managers-only dashboard, credit and
