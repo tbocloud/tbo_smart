@@ -299,9 +299,10 @@ def create_lead(
 	"""Create a lead owned by the session user.
 
 	Everything is checked before the insert: the assignee, the source channel, the card image
-	and possible duplicates. Duplicates without `force` raise DuplicateLead (HTTP 409) with the
-	matches in the response. A lead with the same number is refused even with `force`: a number
-	belongs to one lead (docs/lead-departments.md §6).
+	and possible duplicates. Any match (same number, email or company) raises DuplicateLead
+	(HTTP 409) with the matches in the response; the salesperson works the existing record.
+	`force` is ignored: it stays only so that older apps (1.5.x, which still offer
+	"Create anyway") get the same refusal (decided 23 Dec 2026).
 	"""
 	capabilities = require_crm()
 	first_name, _space, last_name = (lead_name or "").strip().partition(" ")
@@ -316,14 +317,13 @@ def create_lead(
 
 	matches = find_duplicates(mobile_no, email, organization)
 	number_taken = bool(mobile_no and phone_match(mobile_no, None, None))
-	if number_taken or (matches and not cint(force)):
+	if number_taken or matches:
 		frappe.response["matches"] = matches
-		# `force` can't get past it: the app shows no "create anyway"
 		frappe.response["number_taken"] = int(number_taken)
 		frappe.throw(
 			_("This number is already on a lead the team has. Work that lead instead.")
 			if number_taken
-			else _("This looks like a lead the team already has. Check the matches or create it anyway."),
+			else _("The team already has this customer in CRM. Work the existing record instead."),
 			DuplicateLead,
 			title=_("Possible duplicate"),
 		)
@@ -357,8 +357,6 @@ def create_lead(
 		)
 	if channel:
 		add_note("Lead", lead.name, f"{CAPTURE_NOTE_PREFIX} {SOURCE_CHANNELS[channel][0]} ({channel})")
-	if matches:
-		add_note("Lead", lead.name, describe_duplicates(matches))
 	if card:
 		upload_base64_file(card, f"{lead.name}-card.jpg", "Lead", lead.name)
 	return get_lead(lead.name)
@@ -656,17 +654,6 @@ def serialize_duplicates(matches: list) -> list[dict]:
 			}
 		)
 	return result
-
-
-def describe_duplicates(matches: list[dict]) -> str:
-	"""The note on a lead created despite matches. Hidden records are named by kind and owner only."""
-	parts = [
-		f"{match['kind']} {match['name']} ({match['title']})"
-		if match["name"]
-		else _("a {0} owned by {1}").format(match["kind"], match["owner_name"] or _("someone on the team"))
-		for match in matches
-	]
-	return _("Created despite possible duplicate of {0}").format("; ".join(parts))
 
 
 @frappe.whitelist(methods=["POST"])

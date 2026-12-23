@@ -129,23 +129,19 @@ class TestMobileLeadCapture(FrappeTestCase):
 
 	# ---------- create_lead ----------
 
-	def test_duplicate_is_refused_with_409_until_forced(self):
-		# a company match may be forced past; a number match may not (the next test)
+	def test_a_duplicate_is_refused_even_when_forced(self):
+		# no "create anyway": an older app's force is refused too; the owner's name comes back
 		company = f"Capture Co {make_test_mobile()}"
 		make_lead_created_by_admin(OTHER_SELLER, "First Capture", company_name=company)
-		with self.assertRaises(crm.DuplicateLead) as refused:
-			crm.create_lead("Second Capture", organization=company.upper())
-		self.assertEqual(refused.exception.http_status_code, 409)
-		self.assertEqual([row["kind"] for row in frappe.response["matches"]], ["lead"])
-		self.assertIsNone(frappe.response["matches"][0]["name"])
-		self.assertEqual(frappe.response["number_taken"], 0)
+		for force in (False, True):
+			with self.assertRaises(crm.DuplicateLead) as refused:
+				crm.create_lead("Second Capture", organization=company.upper(), force=force)
+			self.assertEqual(refused.exception.http_status_code, 409)
+			self.assertEqual([row["kind"] for row in frappe.response["matches"]], ["lead"])
+			self.assertIsNone(frappe.response["matches"][0]["name"])
+			self.assertTrue(frappe.response["matches"][0]["owner_name"])
+			self.assertEqual(frappe.response["number_taken"], 0)
 		self.assertFalse(frappe.db.exists("Lead", {"lead_name": "Second Capture"}))
-
-		lead = crm.create_lead("Second Capture", organization=company, force=True)
-		self.assertEqual(lead["owner_id"], SELLER)
-		note = next(text for text in get_note_texts(lead) if text.startswith("Created despite"))
-		self.assertIn("a lead owned by", note)
-		self.assertNotIn("First Capture", note)
 
 	def test_a_lead_with_the_same_number_is_refused_even_when_forced(self):
 		mobile = "9" + make_test_mobile()
