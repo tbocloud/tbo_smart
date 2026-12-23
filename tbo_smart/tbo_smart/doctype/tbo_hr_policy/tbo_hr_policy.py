@@ -4,7 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, getdate, nowdate
+from frappe.utils import cint, getdate, nowdate, strip_html
 
 from tbo_smart.hr_policy import queue_notify, refresh_counts
 
@@ -18,7 +18,7 @@ class TBOHRPolicy(Document):
 			self.version = 1
 		if cint(self.reminder_after_days) < 0:
 			frappe.throw(_("Reminder days can't be negative."))
-		if not (self.policy or "").strip() and not self.attachment:
+		if not strip_html(self.policy or "").strip() and not self.attachment:
 			frappe.throw(_("Write the policy text or attach the policy."))
 
 	def on_submit(self):

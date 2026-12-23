@@ -360,14 +360,15 @@ def age_in_days(day, today) -> int | None:
 
 
 @frappe.whitelist()
-def get_approvals() -> list[dict]:
+def get_approvals(include_photos: bool = False) -> list[dict]:
 	"""Leave Applications, Expense Claims and Employee Advances waiting for the session user,
 	newest first.
 
 	Uses the HRMS PWA queries: without a workflow, documents where I am the approver (HR
 	Manager and HR User: every open one they can read); with a workflow, documents in
 	states my roles can move. Each kind only for approve_leave / approve_expense /
-	approve_advance. v1.13: profile photo changes waiting for HR (approve_photo).
+	approve_advance. v1.13: profile photo changes waiting for HR (approve_photo), only when
+	the app asks (`include_photos`): an app before 1.6 can't show that kind.
 	"""
 	capabilities = get_capabilities()
 	if not (
@@ -393,7 +394,7 @@ def get_approvals() -> list[dict]:
 		+ [serialize_advance_approval(row) for row in advances]
 	)
 	approvals = in_my_companies(approvals)
-	if capabilities.approve_photo:
+	if capabilities.approve_photo and cint(include_photos):
 		from tbo_smart.api.mobile.people import photo_approvals
 
 		# already of my companies only

@@ -1144,7 +1144,8 @@ The employee sends a new photo (JPG, PNG, WEBP or HEIC, 5 MB at most); it waits 
 **TBO Photo Change Request** (a newer one withdraws the one waiting). `ess.get_me` adds
 `photo_request` (`{id, status, image, requested_on, reason}` while it waits, or for two
 weeks after a rejection). HR (`approve_photo`: HR Manager, HR User) sees `kind: "photo"` rows
-in `manager.get_approvals` (with `image` and `previous_image`) and decides them with
+in `manager.get_approvals(include_photos=1)` (with `image` and `previous_image`; an app before
+1.6 doesn't pass it, so it never gets a kind it can't show) and decides them with
 `decide_approval(kind="photo")`; approving sets Employee.image and the user's image.
 
 ### 11.5 Customer visits: `tbo_smart.api.mobile.visits` (capabilities `visits`, `visits_team`)
