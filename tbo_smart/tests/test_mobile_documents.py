@@ -16,6 +16,7 @@ from tbo_smart.tests.test_mobile_hr_people import PIXEL
 STAFF = "doc.staff@tbosmart.test"
 OTHER = "doc.other@tbosmart.test"
 HR = "doc.hr@tbosmart.test"
+ADMIN = "doc.admin@tbosmart.test"
 
 
 def blank_pdf() -> str:
@@ -36,6 +37,7 @@ class TestEmployeeDocuments(FrappeTestCase):
 		self.staff = make_staff(STAFF)
 		self.other = make_staff(OTHER)
 		self.hr = make_staff(HR, ["HR Manager"])
+		self.admin = make_staff(ADMIN, ["System Manager"])
 		frappe.db.delete(documents.DOCUMENT)
 
 	def tearDown(self):
@@ -56,10 +58,14 @@ class TestEmployeeDocuments(FrappeTestCase):
 		degree = next(d for d in mine["documents"] if d["type"] == "Education")
 		self.assertTrue(degree["is_pdf"])
 		self.assertEqual(degree["title"], "B.Com")
-		# private, and attached to the record
+		# private, and on the Employee record (its attachments) as soon as it's uploaded
 		self.assertEqual(
-			frappe.db.get_value("File", {"file_url": degree["file"]}, ["is_private", "attached_to_name"]),
-			(1, degree["id"]),
+			frappe.db.get_value(
+				"File",
+				{"file_url": degree["file"]},
+				["is_private", "attached_to_doctype", "attached_to_name"],
+			),
+			(1, "Employee", self.staff),
 		)
 
 	def test_a_second_aadhaar_replaces_the_first_and_waits_again(self):
@@ -131,3 +137,19 @@ class TestEmployeeDocuments(FrappeTestCase):
 		_columns, rows = execute({"show": "All"})
 		mine = next(row for row in rows if row["employee"] == self.staff)
 		self.assertEqual((mine["aadhaar"], mine["education"]), ("Pending", "Pending"))
+
+	def test_the_admin_verifies_on_the_employee_form(self):
+		frappe.set_user(STAFF)
+		doc = documents.upload_document("Aadhaar", "a.png", PIXEL)["documents"][0]
+		# the employee's own form shows no section
+		self.assertIsNone(documents.get_employee_documents(self.staff))
+
+		frappe.set_user(ADMIN)
+		section = documents.get_employee_documents(self.staff)
+		self.assertEqual([d["id"] for d in section["documents"]], [doc["id"]])
+		self.assertEqual(section["missing"], ["Education"])
+		self.assertTrue(section["can_decide"])
+		manager.decide_approval("document", doc["id"], approve=1)
+		self.assertEqual(frappe.db.get_value(documents.DOCUMENT, doc["id"], "status"), "Verified")
+		# nobody verifies their own
+		self.assertFalse(documents.get_employee_documents(self.admin)["can_decide"])

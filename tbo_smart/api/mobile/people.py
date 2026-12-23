@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, get_first_day, get_last_day, getdate, now_datetime
 
-from tbo_smart.api.mobile.capabilities import HR_APPROVER_ROLES, ORG_ADMIN_ROLES, require
+from tbo_smart.api.mobile.capabilities import DOCUMENT_APPROVER_ROLES, ORG_ADMIN_ROLES, require
 from tbo_smart.api.mobile.manager import approver_companies, is_hr_approver
 from tbo_smart.api.mobile.utils import get_session_employee
 
@@ -347,7 +347,7 @@ def notify_photo_approvers(request) -> None:
 	users = set(
 		frappe.get_all(
 			"Has Role",
-			filters={"role": ("in", list(HR_APPROVER_ROLES)), "parenttype": "User"},
+			filters={"role": ("in", list(DOCUMENT_APPROVER_ROLES)), "parenttype": "User"},
 			pluck="parent",
 			distinct=True,
 		)
@@ -416,7 +416,7 @@ def photo_approvals() -> list[dict]:
 def decide_photo(name: str, approve: bool, reason: str | None = None) -> dict:
 	"""Approve: the photo becomes the Employee's (and the User's) image. Reject: with a reason.
 	The employee gets an alert either way."""
-	require("approve_photo", _("Only HR approves profile photos."))
+	require("approve_photo", _("Only HR or an administrator approves profile photos."))
 	if not frappe.db.exists(PHOTO_REQUEST, name):
 		frappe.throw(_("Photo request {0} not found.").format(name), frappe.DoesNotExistError)
 	request = frappe.get_doc(PHOTO_REQUEST, name)

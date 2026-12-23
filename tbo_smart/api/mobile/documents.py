@@ -1,10 +1,12 @@
 """Employee documents from the app: Aadhaar, education and experience (v1.14).
 
 Every employee keeps their documents here; Aadhaar and at least one education document
-are required, and the app reminds them until both are uploaded. HR (HR Manager, HR User,
-System Manager of the employee's company, as approvals) verifies or rejects each file.
+are required, and the app reminds them until both are uploaded. HR and the admin (HR
+Manager, HR User, System Manager of the employee's company, as approvals) verify or reject
+each file, in the app's Approvals or on the Employee form (public/js/employee_documents.js).
 A file is never deleted: a new one replaces it, goes back to Pending, and the old file's
-URL stays on the record. Files are private: the employee who uploaded them and HR open them.
+URL stays on the record. Files are private and attached to the Employee as they are
+uploaded: the employee who uploaded them and whoever may read the Employee open them.
 """
 
 import base64
@@ -14,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from tbo_smart.api.mobile.capabilities import HR_APPROVER_ROLES, require
+from tbo_smart.api.mobile.capabilities import DOCUMENT_APPROVER_ROLES, get_capabilities, require
 from tbo_smart.api.mobile.manager import approver_companies
 from tbo_smart.api.mobile.utils import get_session_employee
 
@@ -139,16 +141,16 @@ def upload_document(
 		doc.insert(ignore_permissions=True)
 		previous = None
 
-	# private: only the uploader (the File's owner) and HR (read on the record) open it
+	# private, on the Employee (its attachments, the HR desk): the uploader (the File's owner)
+	# and whoever may read the Employee open it
 	file = frappe.get_doc(
 		{
 			"doctype": "File",
 			"file_name": f"{document_type.lower()}-{frappe.generate_hash(length=12)}.{extension}",
 			"content": content,
 			"is_private": 1,
-			"attached_to_doctype": DOCUMENT,
-			"attached_to_name": doc.name,
-			"attached_to_field": "file",
+			"attached_to_doctype": "Employee",
+			"attached_to_name": employee.name,
 		}
 	)
 	try:
@@ -183,7 +185,7 @@ def notify_hr(doc) -> None:
 	users = set(
 		frappe.get_all(
 			"Has Role",
-			filters={"role": ("in", list(HR_APPROVER_ROLES)), "parenttype": "User"},
+			filters={"role": ("in", list(DOCUMENT_APPROVER_ROLES)), "parenttype": "User"},
 			pluck="parent",
 			distinct=True,
 		)
@@ -252,7 +254,7 @@ def document_approvals() -> list[dict]:
 
 def decide_document(name: str, approve: bool, reason: str | None = None) -> dict:
 	"""Verify, or reject with a reason; the employee gets an alert either way."""
-	require("approve_documents", _("Only HR verifies employee documents."))
+	require("approve_documents", _("Only HR or an administrator verifies employee documents."))
 	if not frappe.db.exists(DOCUMENT, name):
 		frappe.throw(_("Document {0} not found.").format(name), frappe.DoesNotExistError)
 	doc = frappe.get_doc(DOCUMENT, name)
@@ -292,3 +294,41 @@ def decide_document(name: str, approve: bool, reason: str | None = None) -> dict
 		except Exception:
 			frappe.log_error(title="TBO Smart: document decision alert failed")
 	return {"kind": "document", "name": doc.name, "status": doc.status, "docstatus": 0}
+
+
+@frappe.whitelist()
+def get_employee_documents(employee: str) -> dict | None:
+	"""The Employee form's Documents section (desk): the employee's documents, the required
+	types still missing, and a profile photo waiting for approval. HR and the admin of the
+	employee's company only; anyone else gets None (no section, and no error on a form they
+	may open). Deciding goes through manager.decide_approval, as in the app."""
+	capabilities = get_capabilities()
+	if not (capabilities.approve_documents or capabilities.approve_photo):
+		return None
+	company = frappe.db.get_value("Employee", employee, "company")
+	companies = approver_companies()
+	if not company or (companies is not None and company not in companies):
+		return None
+	from tbo_smart.api.mobile.people import PHOTO_REQUEST
+
+	me = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, "name")
+	rows = frappe.get_all(DOCUMENT, filters={"employee": employee}, fields=FIELDS, order_by="creation asc")
+	photo = None
+	if capabilities.approve_photo:
+		photo = frappe.db.get_value(
+			PHOTO_REQUEST,
+			{"employee": employee, "status": "Pending"},
+			["name", "new_photo", "creation"],
+			as_dict=True,
+			order_by="creation desc",
+		)
+	return {
+		"documents": [serialize(row) for row in rows] if capabilities.approve_documents else [],
+		"missing": missing_documents(employee),
+		"required": list(REQUIRED),
+		"photo": {"id": photo.name, "image": photo.new_photo, "requested_on": photo.creation}
+		if photo
+		else None,
+		# nobody verifies their own
+		"can_decide": employee != me,
+	}

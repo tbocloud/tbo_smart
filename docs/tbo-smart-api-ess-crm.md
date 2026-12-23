@@ -1165,10 +1165,12 @@ tracking between check-in and check-out.
 
 ## 12. Employee documents (v1.14): `tbo_smart.api.mobile.documents`
 
-Capabilities `my_documents` (an active Employee) and `approve_documents` (HR Manager, HR User).
+Capabilities `my_documents` (an active Employee) and `approve_documents` (HR Manager, HR User,
+System Manager; since 23 Dec 2026 `approve_photo` takes the same roles).
 Record: **TBO Employee Document** (employee, company, `document_type` Aadhaar / Education /
 Experience, `title`, `status` Pending / Verified / Rejected, `file`, `previous_file`,
-`uploaded_on`, decision fields). Files are **private**: the uploader and HR open them.
+`uploaded_on`, decision fields). Files are **private** and attached to the **Employee** as they
+are uploaded (its attachments sidebar): the uploader and whoever may read the Employee open them.
 
 | Method | Args | Returns |
 |---|---|---|
@@ -1188,14 +1190,20 @@ document: a second upload replaces it. Nothing is deleted: a replacement keeps t
   never their own. Without the argument (apps before 1.6) none come. `decide_approval("document",
   name, approve, reason)`: Verified, or Rejected with a reason (required). The employee gets an
   alert (push route `/hr/documents`); HR gets one per upload (`/team/approvals?kind=document`).
-- **Desk:** report **Employees Missing Documents** (HR Manager, HR User): active employees of the
-  user's companies with Missing / Pending / Rejected / Verified per required type.
+- **Desk:** the **Employee** form shows a **Documents** section (`public/js/employee_documents.js`,
+  `documents.get_employee_documents(employee)`: None for anyone but HR and the admin of the
+  employee's company) with each document's status, Open, and **Verify / Reject** for a waiting
+  one, plus a waiting profile photo with **Approve / Reject**; both go through
+  `manager.decide_approval`, as in the app, never for one's own. Report **Employees Missing
+  Documents** (HR Manager, HR User): active employees of the user's companies with Missing /
+  Pending / Rejected / Verified per required type.
 
 ## Changelog
 
 - **v1.14 (2026-12-23):** Employee documents (§12): Aadhaar and education required (reminder only),
   experience optional; HR verifies or rejects; capabilities `my_documents`, `approve_documents`;
-  `get_me.documents_missing`; approvals `include_documents`; desk report Employees Missing Documents.
+  `get_me.documents_missing`; approvals `include_documents`; desk report Employees Missing Documents;
+  files on the Employee, a Documents section on the Employee form; System Manager verifies too.
 - **v1.13 (2026-12-22):** HR policies, org chart, team leave calendar, profile photo approval and
   customer visits (§11). New capabilities `hr_policies`, `org_chart`, `org_scope`, `approve_photo`,
   `visits`, `visits_team`; `ess.get_me` adds `photo_request`; approvals add `kind: "photo"`.
