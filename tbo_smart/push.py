@@ -103,6 +103,9 @@ def route_for(user: str, doctype: str | None, name: str | None) -> str:
 	if doctype == "TBO Photo Change Request" and name:
 		mine = frappe.db.get_value(doctype, name, "user") == user
 		return "/hr/profile" if mine else "/team/approvals?kind=photo"
+	if doctype == "TBO Employee Document" and name:
+		mine = frappe.db.get_value(doctype, name, "user") == user
+		return "/hr/documents" if mine else "/team/approvals?kind=document"
 	routes = {
 		"Salary Slip": "/hr/salary",
 		"Employee Checkin": "/hr/attendance",

@@ -38,6 +38,7 @@ from hrms.hr.doctype.leave_application.leave_application import get_leave_detail
 from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
 
 from tbo_smart.api.mobile.capabilities import get_capabilities, require
+from tbo_smart.api.mobile.documents import missing_documents
 from tbo_smart.api.mobile.people import my_photo_request
 from tbo_smart.api.mobile.utils import get_full_names, get_session_employee, page_envelope, page_window
 from tbo_smart.checkin import geofence
@@ -88,6 +89,8 @@ def get_me() -> dict:
 		"image": employee.image,
 		# v1.13: a new photo waiting for HR, or one HR turned down lately
 		"photo_request": my_photo_request(employee.name),
+		# v1.14: required documents not uploaded yet (the app's reminder)
+		"documents_missing": missing_documents(employee.name),
 		"is_manager": capabilities.team_today,
 		"is_approver": capabilities.approve_leave or capabilities.approve_expense,
 		"is_sales_manager": capabilities.crm_manager,

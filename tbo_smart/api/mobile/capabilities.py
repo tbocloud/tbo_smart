@@ -66,6 +66,9 @@ def get_capabilities() -> frappe._dict:
 			"org_chart": bool(employee) or org_admin,
 			"org_scope": "company" if org_admin else ("own" if employee else None),
 			"approve_photo": bool(roles & HR_APPROVER_ROLES),
+			# v1.14: Aadhaar, education and experience documents (§12)
+			"my_documents": bool(employee),
+			"approve_documents": bool(roles & HR_APPROVER_ROLES),
 			"visits": crm,
 			"visits_team": crm and crm_scope in ("team", "all"),
 			"checkin_allowed": checkin_allowed,

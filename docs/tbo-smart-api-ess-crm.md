@@ -1163,8 +1163,39 @@ in `manager.get_approvals(include_photos=1)` (with `image` and `previous_image`;
 Visits never checked out close themselves after midnight (`Auto-closed`). There is no
 tracking between check-in and check-out.
 
+## 12. Employee documents (v1.14): `tbo_smart.api.mobile.documents`
+
+Capabilities `my_documents` (an active Employee) and `approve_documents` (HR Manager, HR User).
+Record: **TBO Employee Document** (employee, company, `document_type` Aadhaar / Education /
+Experience, `title`, `status` Pending / Verified / Rejected, `file`, `previous_file`,
+`uploaded_on`, decision fields). Files are **private**: the uploader and HR open them.
+
+| Method | Args | Returns |
+|---|---|---|
+| `get_my_documents` (GET) | none | `{documents: [Document], missing: ["Aadhaar", "Education"], required: [...]}` |
+| `upload_document` (POST) | `document_type`, `filename`, `content_base64`, `title` (Education and Experience: the qualification or the company; required for a new one), `name` (replace one of mine) | `get_my_documents()` |
+
+`Document`: `{id, type, title, status, file, is_pdf, uploaded_on, decided_on, reason}`
+(`reason` only when Rejected). JPG, PNG, WEBP, HEIC or PDF, 5 MB at most. Aadhaar is one
+document: a second upload replaces it. Nothing is deleted: a replacement keeps the old URL in
+`previous_file` and goes back to **Pending**, also after Verified.
+
+- **Required:** Aadhaar and at least one Education document, for every employee. A type with
+  any document (also Pending or Rejected) isn't missing. `ess.get_me` adds
+  `documents_missing` (the app shows a reminder on Home and the HR tab; nothing is blocked).
+- **HR:** `manager.get_approvals(include_documents=1)` adds `kind: "document"` rows (`title`
+  "Education: B.Com", `file`, `is_pdf`, `document_type`) of the companies they approve for,
+  never their own. Without the argument (apps before 1.6) none come. `decide_approval("document",
+  name, approve, reason)`: Verified, or Rejected with a reason (required). The employee gets an
+  alert (push route `/hr/documents`); HR gets one per upload (`/team/approvals?kind=document`).
+- **Desk:** report **Employees Missing Documents** (HR Manager, HR User): active employees of the
+  user's companies with Missing / Pending / Rejected / Verified per required type.
+
 ## Changelog
 
+- **v1.14 (2026-12-23):** Employee documents (§12): Aadhaar and education required (reminder only),
+  experience optional; HR verifies or rejects; capabilities `my_documents`, `approve_documents`;
+  `get_me.documents_missing`; approvals `include_documents`; desk report Employees Missing Documents.
 - **v1.13 (2026-12-22):** HR policies, org chart, team leave calendar, profile photo approval and
   customer visits (§11). New capabilities `hr_policies`, `org_chart`, `org_scope`, `approve_photo`,
   `visits`, `visits_team`; `ess.get_me` adds `photo_request`; approvals add `kind: "photo"`.
