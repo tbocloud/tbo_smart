@@ -18,6 +18,8 @@ from tbo_smart.tbo_smart.doctype.tbo_quotation_approval_settings.tbo_quotation_a
 from tbo_smart.telephony.calls import can_call
 
 HR_APPROVER_ROLES = {"HR Manager", "HR User"}
+# who verifies employee documents and profile photos: HR, and the admin (23 Dec 2026)
+DOCUMENT_APPROVER_ROLES = HR_APPROVER_ROLES | {"System Manager"}
 # who sees a company's whole org chart; everyone else sees their own line and the people below
 ORG_ADMIN_ROLES = {"HR Manager", "HR User", "System Manager"}
 CRM_ROLES = {"Sales User", "Sales Manager", "System Manager"}
@@ -65,7 +67,10 @@ def get_capabilities() -> frappe._dict:
 			"hr_policies": bool(employee),
 			"org_chart": bool(employee) or org_admin,
 			"org_scope": "company" if org_admin else ("own" if employee else None),
-			"approve_photo": bool(roles & HR_APPROVER_ROLES),
+			"approve_photo": bool(roles & DOCUMENT_APPROVER_ROLES),
+			# v1.14: Aadhaar, education and experience documents (§12)
+			"my_documents": bool(employee),
+			"approve_documents": bool(roles & DOCUMENT_APPROVER_ROLES),
 			"visits": crm,
 			"visits_team": crm and crm_scope in ("team", "all"),
 			"checkin_allowed": checkin_allowed,

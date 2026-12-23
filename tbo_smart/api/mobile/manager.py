@@ -360,14 +360,16 @@ def age_in_days(day, today) -> int | None:
 
 
 @frappe.whitelist()
-def get_approvals() -> list[dict]:
+def get_approvals(include_photos: bool = False, include_documents: bool = False) -> list[dict]:
 	"""Leave Applications, Expense Claims and Employee Advances waiting for the session user,
 	newest first.
 
 	Uses the HRMS PWA queries: without a workflow, documents where I am the approver (HR
 	Manager and HR User: every open one they can read); with a workflow, documents in
 	states my roles can move. Each kind only for approve_leave / approve_expense /
-	approve_advance. v1.13: profile photo changes waiting for HR (approve_photo).
+	approve_advance. v1.13: profile photo changes waiting for HR (approve_photo), only when
+	the app asks (`include_photos`): an app before 1.6 can't show that kind. v1.14: employee
+	documents waiting for HR (approve_documents), likewise only with `include_documents`.
 	"""
 	capabilities = get_capabilities()
 	if not (
@@ -375,6 +377,7 @@ def get_approvals() -> list[dict]:
 		or capabilities.approve_expense
 		or capabilities.approve_advance
 		or capabilities.approve_photo
+		or capabilities.approve_documents
 	):
 		frappe.throw(_("Only leave, expense or advance approvers have approvals."), frappe.PermissionError)
 	user = frappe.session.user
@@ -393,11 +396,15 @@ def get_approvals() -> list[dict]:
 		+ [serialize_advance_approval(row) for row in advances]
 	)
 	approvals = in_my_companies(approvals)
-	if capabilities.approve_photo:
+	if capabilities.approve_photo and cint(include_photos):
 		from tbo_smart.api.mobile.people import photo_approvals
 
 		# already of my companies only
 		approvals += photo_approvals()
+	if capabilities.approve_documents and cint(include_documents):
+		from tbo_smart.api.mobile.documents import document_approvals
+
+		approvals += document_approvals()
 	return sorted(approvals, key=lambda row: str(row["submitted"]), reverse=True)
 
 
@@ -472,8 +479,14 @@ def decide_approval(kind: str, name: str, approve: bool, reason: str | None = No
 		if not cint(approve) and not (reason or "").strip():
 			frappe.throw(_("Give a reason for the rejection."))
 		return decide_photo(name, cint(approve), reason)
+	if kind == "document":
+		from tbo_smart.api.mobile.documents import decide_document
+
+		if not cint(approve) and not (reason or "").strip():
+			frappe.throw(_("Give a reason for the rejection."))
+		return decide_document(name, cint(approve), reason)
 	if kind not in APPROVAL_DOCTYPES:
-		frappe.throw(_("Kind must be leave, expense, advance or photo."))
+		frappe.throw(_("Kind must be leave, expense, advance, photo or document."))
 	require(f"approve_{kind}", _("You do not approve {0}.").format(_(APPROVAL_DOCTYPES[kind][0])))
 	approve = cint(approve)
 	if not approve and not (reason or "").strip():

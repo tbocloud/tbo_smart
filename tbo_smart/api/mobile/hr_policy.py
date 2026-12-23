@@ -97,4 +97,4 @@ def serialize(policy, acknowledged_on) -> dict:
 
 def policy_text(html: str | None) -> str:
 	"""The policy as plain text with its paragraphs, for the app to show."""
-	return html2text(html or "").strip()
+	return html2text(html or "", wrap=False).strip()
