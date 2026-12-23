@@ -143,6 +143,7 @@ class TestHRPolicies(FrappeTestCase):
 		policy = make_policy(self.company)
 		policy.cancel()
 		amended = frappe.copy_doc(policy)
+		amended.docstatus = 0
 		amended.amended_from = policy.name
 		amended.insert()
 		self.assertEqual(amended.version, 2)
@@ -263,6 +264,8 @@ class TestCustomerVisits(FrappeTestCase):
 		)
 		self.assertEqual(done["status"], "Completed")
 		self.assertIsNotNone(done["duration_minutes"])
+		# checked out with the GPS off: no point, not 0,0
+		self.assertIsNone(done["check_out"]["latitude"])
 		self.assertIsNone(visits.get_active_visit())
 		with self.assertRaises(frappe.ValidationError):
 			visits.check_out_visit(visit["id"], "Interested")

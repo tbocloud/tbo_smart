@@ -2,9 +2,11 @@
 (contract docs/tbo-smart-api-ess-crm.md §12, v1.14)."""
 
 import base64
+from io import BytesIO
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from pypdf import PdfWriter
 
 from tbo_smart.api.mobile import documents, ess, manager
 from tbo_smart.push import route_for
@@ -14,7 +16,18 @@ from tbo_smart.tests.test_mobile_hr_people import PIXEL
 STAFF = "doc.staff@tbosmart.test"
 OTHER = "doc.other@tbosmart.test"
 HR = "doc.hr@tbosmart.test"
-PDF = base64.b64encode(b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n").decode()
+
+
+def blank_pdf() -> str:
+	"""A real one-page PDF (Frappe reads every PDF to refuse ones with scripts)."""
+	writer = PdfWriter()
+	writer.add_blank_page(width=200, height=200)
+	out = BytesIO()
+	writer.write(out)
+	return base64.b64encode(out.getvalue()).decode()
+
+
+PDF = blank_pdf()
 REPORT = "tbo_smart.tbo_smart.report.employees_missing_documents.employees_missing_documents"
 
 
@@ -101,6 +114,9 @@ class TestEmployeeDocuments(FrappeTestCase):
 			documents.upload_document("Aadhaar", "a.exe", PIXEL)
 		with self.assertRaises(frappe.ValidationError):
 			documents.upload_document("Aadhaar", "a.png", "not base64!")
+		# a broken PDF gets a message, not a server error
+		with self.assertRaises(frappe.ValidationError):
+			documents.upload_document("Aadhaar", "a.pdf", base64.b64encode(b"%PDF-1.4 broken").decode())
 
 	def test_the_desk_report_lists_who_is_missing(self):
 		frappe.set_user(STAFF)

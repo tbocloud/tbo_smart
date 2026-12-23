@@ -151,7 +151,13 @@ def upload_document(
 			"attached_to_field": "file",
 		}
 	)
-	file.save(ignore_permissions=True)
+	try:
+		file.save(ignore_permissions=True)
+	except frappe.ValidationError:
+		raise
+	except Exception:
+		# Frappe reads every PDF (to refuse ones with scripts); one it can't read is broken
+		frappe.throw(_("The file couldn't be read. Take a photo of the document instead."))
 	doc.db_set(
 		{
 			"file": file.file_url,

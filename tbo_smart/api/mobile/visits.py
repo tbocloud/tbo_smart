@@ -195,13 +195,15 @@ def check_out_visit(
 	if visit.status != "In Progress":
 		frappe.throw(_("This visit is already closed."))
 	now = now_datetime()
+	# a check-out without a location (GPS off) is allowed; Float columns can't be NULL, so
+	# 0 stands for "none" and serialize() sends null for a 0,0 point
 	visit.db_set(
 		{
 			"status": "Completed",
 			"check_out_time": now,
-			"check_out_latitude": flt(latitude) if latitude not in (None, "") else None,
-			"check_out_longitude": flt(longitude) if longitude not in (None, "") else None,
-			"check_out_accuracy": flt(accuracy) if accuracy not in (None, "") else None,
+			"check_out_latitude": flt(latitude),
+			"check_out_longitude": flt(longitude),
+			"check_out_accuracy": flt(accuracy),
 			"check_out_place": clean_device_place(place_name),
 			"duration_minutes": max(round(time_diff_in_seconds(now, visit.check_in_time) / 60), 0),
 			"outcome": outcome,
@@ -348,6 +350,11 @@ def close_forgotten_visits() -> None:
 		frappe.db.set_value(VISIT, name, "status", "Auto-closed")
 
 
+def has_point(visit) -> bool:
+	"""Whether the check-out has a location (0,0 means none: Float columns can't be NULL)."""
+	return bool(flt(visit.check_out_latitude) or flt(visit.check_out_longitude))
+
+
 def serialize(visit) -> dict:
 	return {
 		"id": visit.name,
@@ -366,8 +373,8 @@ def serialize(visit) -> dict:
 		},
 		"check_out": {
 			"time": visit.check_out_time,
-			"latitude": visit.check_out_latitude,
-			"longitude": visit.check_out_longitude,
+			"latitude": visit.check_out_latitude if has_point(visit) else None,
+			"longitude": visit.check_out_longitude if has_point(visit) else None,
 			"place": visit.check_out_place,
 		}
 		if visit.check_out_time
