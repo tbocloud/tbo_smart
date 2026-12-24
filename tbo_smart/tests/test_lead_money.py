@@ -313,13 +313,22 @@ class TestCollections(LeadMoneyTestCase):
 
 		# the money totals count it in the month it was posted, and not in another; the receipt
 		# against the invoice is collected
-		totals = self.money()["totals"]
+		result = self.money()
+		totals = result["totals"]
 		self.assertEqual((totals["invoiced"], totals["advances"]), (total, paid))
+		# and the rows behind both totals
+		(sold,), (receipt,) = result["invoices"], result["receipts"]
+		self.assertEqual((sold["invoice"], sold["lead"], sold["amount"]), (invoice.name, self.lead, total))
+		self.assertEqual(sold["lead_owner"], BDE)
+		self.assertEqual(
+			(receipt["document"], receipt["lead"], receipt["amount"]), (invoice.name, self.lead, paid)
+		)
 		last_month = getdate(add_months(get_first_day(nowdate()), -1))
 		earlier = self.money(
 			period="custom", from_date=str(last_month), to_date=str(add_days(get_first_day(nowdate()), -1))
 		)
 		self.assertEqual((earlier["totals"]["invoiced"], earlier["totals"]["advances"]), (0, 0))
+		self.assertEqual((earlier["invoices"], earlier["receipts"]), ([], []))
 
 		# past its due date and still owed: overdue
 		frappe.db.set_value("Sales Invoice", invoice.name, "due_date", add_days(nowdate(), -1))
@@ -365,6 +374,10 @@ class TestCollections(LeadMoneyTestCase):
 		# both count in the period's invoiced money; the other customer's doesn't
 		result = self.money(period="custom", from_date=add_days(nowdate(), -1), to_date=nowdate())
 		self.assertEqual(result["totals"]["invoiced"], flt(total(by_deal) + total(by_customer), 2))
+		self.assertEqual(
+			{(row["invoice"], row["lead"]) for row in result["invoices"]},
+			{(by_deal.name, self.lead), (by_customer.name, self.lead)},
+		)
 		# the receipt for the invoice made by hand is collected
 		self.assertEqual(result["totals"]["advances"], total(by_customer))
 
@@ -387,7 +400,9 @@ class TestCollections(LeadMoneyTestCase):
 		invoice.submit()
 		self.assertTrue(invoice.advances)
 		frappe.set_user(HUB)
-		self.assertEqual(self.money()["totals"]["advances"], advance)
+		result = self.money()
+		self.assertEqual(result["totals"]["advances"], advance)
+		self.assertEqual([row["amount"] for row in result["receipts"]], [advance])
 
 	def test_a_lead_with_no_quotation_or_order_has_no_billing(self):
 		self.assertIsNone(hub.get_lead(self.lead, acting_user=BDE)["billing"])
