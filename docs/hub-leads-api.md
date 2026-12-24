@@ -420,7 +420,14 @@ Money = {period, from_date, to_date, currency,
     invoiced, to_collect, overdue},
   by_month: {overdue, months: [{month (its 1st), amount}] (this month and the next 5), later,
     undated},
-  splits: [Split] (by due date, undated last; at most 300), splits_total}
+  splits: [Split] (by due date, undated last; at most 300), splits_total,
+  invoices: [Invoiced], invoices_total, receipts: [Receipt], receipts_total}
+
+Invoiced = {invoice, date, due_date, status, amount, lead, lead_name, company_name, lead_owner,
+  owner_name}   what `invoiced` adds up, a row per invoice and lead
+Receipt = {receipt, date, mode, document_type (Sales Order | Sales Invoice), document, amount,
+  lead, lead_name, company_name, lead_owner, owner_name}   what `advances` adds up, a row per
+  receipt, document and lead. Both newest first, at most 300
 
 Split = {lead, lead_name, company_name, lead_owner, owner_name,
   document_type (Sales Order | Quotation), document, quote_status (a quotation's), idx,
@@ -1597,6 +1604,9 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.51 (2026-12-24):** `get_proposal_money` lists the `invoices` and `receipts` its
+  `invoiced` and `advances` totals add up (§2.8), for the hub's sales report cards.
 
 - **v1.50 (2026-12-22):** `erp_company` works for the hub (§1, "One company"): `acting_as`
   read it after `frappe.set_user`, which empties the request's `form_dict`, so a call the

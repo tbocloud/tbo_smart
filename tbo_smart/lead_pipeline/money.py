@@ -42,11 +42,13 @@ from tbo_smart.lead_pipeline.quotations import ACCEPTED, WITH_CLIENT
 from tbo_smart.sales import DEAL, LEAD_LINK
 
 RECEIVED, DUE, OVERDUE, UPCOMING = "Received", "Due", "Overdue", "Upcoming"
-SALES_ORDER, QUOTATION = "Sales Order", "Quotation"
+SALES_ORDER, QUOTATION, SALES_INVOICE = "Sales Order", "Quotation", "Sales Invoice"
 EXPECTED_QUOTES = (*WITH_CLIENT, ACCEPTED)
 DUE_SOON_DAYS = 7
 MONTHS_AHEAD = 6
 MAX_SPLITS = 300
+# invoices, and receipts, listed behind their totals
+MAX_ROWS = 300
 TOLERANCE = 0.005
 
 
@@ -58,6 +60,8 @@ class ProposalMoney(LeadOverview):
 		orders = self.lead_orders()
 		lines = [*invoice_lines(list(orders)), *manual_lines(self.lead_criterion(), self.Lead)]
 		splits = self.splits(orders)
+		invoices = self.invoiced(lines, orders)
+		receipts = self.collected(orders, lines)
 		sent = self.sent_proposals()
 		won = [row.name for row in self.closed_rows("Won")]
 		return {
@@ -70,14 +74,18 @@ class ProposalMoney(LeadOverview):
 				"unpriced_sent": sent["unpriced"],
 				"won": len(won),
 				"won_value": self.won_value(won),
-				"advances": self.collected(list(orders), lines),
-				"invoiced": self.invoiced(lines),
+				"advances": flt(sum(row["amount"] for row in receipts), 2),
+				"invoiced": flt(sum(row["amount"] for row in invoices), 2),
 				"to_collect": flt(sum(row["outstanding"] for row in splits), 2),
 				"overdue": flt(sum(row["outstanding"] for row in splits if row["status"] == OVERDUE), 2),
 			},
 			"by_month": self.by_month(splits),
 			"splits": splits[:MAX_SPLITS],
 			"splits_total": len(splits),
+			"invoices": self.listed(invoices),
+			"invoices_total": len(invoices),
+			"receipts": self.listed(receipts),
+			"receipts_total": len(receipts),
 		}
 
 	# ---------- proposals ----------
@@ -106,61 +114,113 @@ class ProposalMoney(LeadOverview):
 		"""{sales order: its row and lead} for the leads in scope."""
 		return orders_of(self.lead_criterion(), self.Lead)
 
-	def collected(self, orders: list[str], lines: list) -> float:
+	def listed(self, rows: list[dict]) -> list[dict]:
+		"""The newest `MAX_ROWS` of a total's rows, with their leads' names and owners."""
+		rows = sorted(rows, key=lambda row: getdate(row["date"]), reverse=True)[:MAX_ROWS]
+		for row in rows:
+			row["amount"] = flt(row["amount"], 2)
+		self.add_leads(rows)
+		return rows
+
+	def collected(self, orders: dict, lines: list) -> list[dict]:
 		"""Receipts posted in the period, in the company currency: allocated to these orders, and
-		naming or pulled into the invoices of these `lines`, each at the lines' share of it."""
-		on_orders = self.order_receipts(orders)
+		naming or pulled into the invoices of these `lines`, each at the lines' share of it; a row
+		per receipt, document and lead."""
+		rows = self.order_receipts(orders)
+		on_orders = {row["receipt"] for row in rows}
 		shares, rates = {}, {}
 		for line in lines:
-			shares[line.invoice] = shares.get(line.invoice, 0.0) + line.share
+			by_lead = shares.setdefault(line.invoice, {})
+			lead = line_lead(line, orders)
+			by_lead[lead] = by_lead.get(lead, 0.0) + line.share
 			rates[line.invoice] = flt(line.conversion_rate) or 1
-		on_invoices = 0.0
 		for invoice, payments in invoice_payments(list(shares)).items():
 			for payment in payments:
 				# an advance still allocated to its order is counted there
 				if payment["advance"] and payment["entry"] in on_orders:
 					continue
 				if self.from_date <= getdate(payment["posting_date"]) < self.end:
-					on_invoices += payment["amount"] * rates[invoice] * shares[invoice]
-		return flt(sum(on_orders.values()) + on_invoices, 2)
+					rows += [
+						{
+							"receipt": payment["entry"],
+							"date": payment["posting_date"],
+							"mode": payment["mode"],
+							"document_type": SALES_INVOICE,
+							"document": invoice,
+							"lead": lead,
+							"amount": payment["amount"] * rates[invoice] * share,
+						}
+						for lead, share in shares[invoice].items()
+					]
+		return rows
 
-	def order_receipts(self, orders: list[str]) -> dict:
-		"""{receipt: its amount allocated to these orders, company currency}, posted in the period."""
+	def order_receipts(self, orders: dict) -> list[dict]:
+		"""The receipts allocated to these orders, company currency, posted in the period: a row
+		per receipt and order."""
 		if not orders:
-			return {}
+			return []
 		Entry = frappe.qb.DocType("Payment Entry")
 		Reference = frappe.qb.DocType("Payment Entry Reference")
 		rows = (
 			frappe.qb.from_(Reference)
 			.join(Entry)
 			.on(Entry.name == Reference.parent)
-			.select(Entry.name, Reference.allocated_amount, Entry.source_exchange_rate)
+			.select(
+				Entry.name,
+				Entry.posting_date,
+				Entry.mode_of_payment,
+				Entry.source_exchange_rate,
+				Reference.reference_name,
+				Reference.allocated_amount,
+			)
 			.where(
 				(Reference.parenttype == "Payment Entry")
 				& (Reference.reference_doctype == SALES_ORDER)
-				& Reference.reference_name.isin(orders)
+				& Reference.reference_name.isin(list(orders))
 				& (Entry.docstatus == 1)
 				& (Entry.payment_type == "Receive")
 				& self.in_range(Entry.posting_date)
 			)
-		).run()
+		).run(as_dict=True)
 		found = {}
-		for entry, amount, rate in rows:
-			found[entry] = found.get(entry, 0.0) + flt(amount) * (flt(rate) or 1)
-		return found
+		for row in rows:
+			entry = found.setdefault(
+				(row.name, row.reference_name),
+				{
+					"receipt": row.name,
+					"date": row.posting_date,
+					"mode": row.mode_of_payment,
+					"document_type": SALES_ORDER,
+					"document": row.reference_name,
+					"lead": orders[row.reference_name].lead,
+					"amount": 0.0,
+				},
+			)
+			entry["amount"] += flt(row.allocated_amount) * (flt(row.source_exchange_rate) or 1)
+		return list(found.values())
 
-	def invoiced(self, lines: list) -> float:
+	def invoiced(self, lines: list, orders: dict) -> list[dict]:
 		"""What was invoiced in the period, in the company currency: the invoices of these `lines`
 		(on the scope's orders, and by hand for its leads: `manual_lines`), each at the lines'
-		share of its total."""
-		return flt(
-			sum(
-				line.share * invoice_total(line)
-				for line in lines
-				if self.from_date <= getdate(line.posting_date) < self.end
-			),
-			2,
-		)
+		share of its total; a row per invoice and lead."""
+		found = {}
+		for line in lines:
+			if not self.from_date <= getdate(line.posting_date) < self.end:
+				continue
+			lead = line_lead(line, orders)
+			row = found.setdefault(
+				(line.invoice, lead),
+				{
+					"invoice": line.invoice,
+					"date": line.posting_date,
+					"due_date": line.due_date,
+					"status": line.status,
+					"lead": lead,
+					"amount": 0.0,
+				},
+			)
+			row["amount"] += line.share * invoice_total(line)
+		return list(found.values())
 
 	# ---------- the splits ----------
 
@@ -485,6 +545,11 @@ def manual_lines(criterion, Lead) -> list:
 		):
 			found.setdefault(row.line, row)
 	return with_shares(sorted(found.values(), key=lambda row: (getdate(row.posting_date), row.invoice)))
+
+
+def line_lead(line, orders: dict) -> str:
+	"""The lead an invoice line counts for: its own (`manual_lines`), else its order's."""
+	return line.get("lead") or orders[line.sales_order].lead
 
 
 def line_query():
