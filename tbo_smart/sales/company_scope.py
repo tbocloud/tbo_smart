@@ -21,6 +21,15 @@ from frappe import _
 
 from tbo_smart.finance import get_default_company
 
+# how an HR record says which company it is of, best first: its own company, else its
+# employee's, else its vacancy's (a Job Applicant's Job Opening is its `job_title`)
+COMPANY_FIELDS = (
+	("company", "Company"),
+	("employee", "Employee"),
+	("raised_by", "Employee"),
+	("job_title", "Job Opening"),
+	("job_opening", "Job Opening"),
+)
 ARGUMENT = "erp_company"
 LOCAL_KEY = "tbo_hub_company"
 
@@ -52,6 +61,27 @@ def keep_to(company: str | None, user: str):
 	finally:
 		# a nested acting_as leaves the outer call kept to its company
 		setattr(frappe.local, LOCAL_KEY, before)
+
+
+def record_filters(doctype: str) -> list:
+	"""frappe.get_list filters keeping `doctype` to the company this call keeps to: its own
+	records and those of no company (a shared template, an applicant without a vacancy). []
+	for every company, and for a doctype that has none (Leave Type, Designation)."""
+	company = current()
+	if not company:
+		return []
+	meta = frappe.get_meta(doctype)
+	for fieldname, options in COMPANY_FIELDS:
+		field = meta.get_field(fieldname)
+		if not field or field.options != options:
+			continue
+		values = (
+			[company]
+			if options == "Company"
+			else frappe.get_all(options, filters={"company": company}, pluck="name")
+		)
+		return [[fieldname, "in", [*values, ""]]]
+	return []
 
 
 def lead_company(owner: str | None = None, country: str | None = None) -> str | None:

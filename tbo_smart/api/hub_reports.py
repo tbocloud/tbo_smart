@@ -23,6 +23,7 @@ from tbo_smart.api.hub_leads import acting_as
 from tbo_smart.api.mobile.capabilities import HR_APPROVER_ROLES
 from tbo_smart.finance import get_crm_roles
 from tbo_smart.finance.access import is_finance_user
+from tbo_smart.sales import company_scope
 
 HR_ROLES = HR_APPROVER_ROLES | {"System Manager"}
 SALARY_ROLES = {"HR Manager", "System Manager"}
@@ -58,7 +59,7 @@ def get_hr_data(
 		if not roles & HR_ROLES:
 			frappe.throw(_("The HR report is for HR and System Managers."), frappe.PermissionError)
 		start, end = period(from_date, to_date)
-		company = erpnext.get_default_company()
+		company = company_scope.current() or erpnext.get_default_company()
 		access = {"leave_reasons": bool(roles & HR_ROLES), "salaries": bool(roles & SALARY_ROLES)}
 		employees = active_employees(parse_list(users))
 		names = [row["employee"] for row in employees]
@@ -99,11 +100,14 @@ def has(doctype: str) -> bool:
 
 def active_employees(users: list | None) -> list[dict]:
 	"""The active employees the acting user may read: their role permissions and User
-	Permissions (a company, a department) decide, as in the desk's Employee list; the leave,
+	Permissions (a company, a department) decide, as in the desk's Employee list, in the one
+	company the call keeps to (company_scope) when it names one; the leave,
 	balances, attendance and salaries read after are only these employees'."""
 	filters = {"status": "Active"}
 	if users is not None:
 		filters["user_id"] = ("in", users or [""])
+	if company := company_scope.current():
+		filters["company"] = company
 	return frappe.get_list(
 		"Employee",
 		fields=[
