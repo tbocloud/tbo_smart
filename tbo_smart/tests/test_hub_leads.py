@@ -79,6 +79,23 @@ class TestHubLeads(FrappeTestCase):
 		self.assertFalse(frappe.has_permission("Lead", "write", created))
 		self.assertFalse(frappe.has_permission("Lead", "read", self.theirs))
 
+	def test_my_leads_lists_what_is_assigned_to_them_while_it_is_open(self):
+		self.assertFalse(hub.get_lead(self.mine, acting_user=BDE)["lead"]["assigned_to_me"])
+		frappe.set_user("Administrator")
+		task = make_lead_task(self.theirs, today(), BDE)
+		frappe.set_user(HUB)
+		for params in ({"view": "mine"}, {"view": "all", "mine": 1}, {"view": "follow_up", "mine": 1}):
+			rows = hub.list_leads(acting_user=BDE, **params)["rows"]
+			self.assertIn(self.theirs, [row["name"] for row in rows], params)
+		self.assertEqual(hub.get_follow_up_counts(mine=1, acting_user=BDE)["today"], 1)
+		self.assertTrue(hub.get_lead(self.theirs, acting_user=BDE)["lead"]["assigned_to_me"])
+		# created by me stays only what they created
+		only = hub.list_leads(view="mine", created_by_me=1, acting_user=BDE)["rows"]
+		self.assertNotIn(self.theirs, [row["name"] for row in only])
+		frappe.db.set_value("ToDo", task, "status", "Closed")
+		rows = hub.list_leads(view="mine", acting_user=BDE)["rows"]
+		self.assertEqual([row["name"] for row in rows], [self.mine])
+
 	def test_my_leads_lists_what_they_collected_through_the_lead_bank_and_only_reads_it(self):
 		# the Lead Bank inserts as the integration user and gives the lead to someone else
 		frappe.set_user("Administrator")

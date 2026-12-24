@@ -30,7 +30,7 @@ MAX_BULK = 100
 MAX_CHANGES = 1000
 MAX_INDEX = 2000
 # what a payload says about the person who asked; the integration user's answer would mislead
-PERSON_FLAGS = ("can_write", "can_call", "can_remove_numbers", "can_merge")
+PERSON_FLAGS = ("assigned_to_me", "can_write", "can_call", "can_remove_numbers", "can_merge")
 
 
 def require_integration_user() -> None:

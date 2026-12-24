@@ -363,12 +363,12 @@ def list_leads(
 	acting_user: str | None = None,
 ) -> dict:
 	"""The leads the acting user may see, newest change first: {rows, total}. `view`: all, mine
-	(they own it or created it), call_today (their Call today list, in its order), follow_up (an
-	open follow-up due by today, earliest first) or called (called at least once, last called
+	(they own it, created it or are assigned it), call_today (their Call today list, in its
+	order), follow_up (an open follow-up due by today, earliest first) or called (called at least once, last called
 	first; `from_date` and `to_date` without a `metric` keep the leads last called in those
-	days). `mine` keeps any view to the leads they own or created; `created_by_me` to the ones
-	they created or collected through the Lead Bank (whoever owns them now: they may read, not
-	change, those). `due` (with
+	days). `mine` keeps any view to the leads they own, created or are
+	assigned; `created_by_me` to the ones they created or collected through the Lead Bank
+	(whoever owns them now: they may read, not change, those). `due` (with
 	follow_up) keeps the leads whose earliest open follow-up is overdue, today, tomorrow, in the
 	week after (`week`: 2 to 7 days on) or `later`; without it follow_up is overdue and today.
 	`due_from` and `due_to` (with follow_up or mine; either may be left out) keep the leads whose
@@ -413,7 +413,7 @@ def list_leads(
 		if cint(created_by_me):
 			filters["name"] = ("in", within(filters, created_by(user)) or [""])
 		if cint(mine) or view == "mine":
-			filters["name"] = ("in", within(filters, owned_or_created(user)) or [""])
+			filters["name"] = ("in", within(filters, my_leads(user)) or [""])
 		if view == "called":
 			filters["tbo_last_call_on"] = called_between(from_date, to_date) if not metric else ("is", "set")
 			order_by = "tbo_last_call_on desc"
@@ -449,13 +449,28 @@ def list_leads(
 		return {"rows": serialize_rows(rows), "total": total}
 
 
-def owned_or_created(user: str) -> list[str]:
-	"""The leads `user` owns or created (the list query still applies who may see what)."""
+def my_leads(user: str) -> list[str]:
+	"""The leads `user` owns, created or has an open assignment on (the list query still applies
+	who may see what)."""
 	return frappe.get_all(
 		"Lead",
-		or_filters={"lead_owner": user, "owner": user, "tbo_collected_by": user},
+		or_filters={
+			"lead_owner": user,
+			"owner": user,
+			"tbo_collected_by": user,
+			"name": ("in", assigned_leads(user) or [""]),
+		},
 		pluck="name",
 	)
+
+
+def assigned_leads(user: str, lead: str | None = None) -> list[str]:
+	"""The leads (or only `lead`) assigned to `user` now: an open ToDo, a follow-up included. A
+	closed one still lets them read the lead (sales/permissions.py), but it is no longer theirs."""
+	filters = {"reference_type": "Lead", "allocated_to": user, "status": "Open"}
+	if lead:
+		filters["reference_name"] = lead
+	return frappe.get_all("ToDo", filters=filters, pluck="reference_name")
 
 
 def created_by(user: str) -> list[str]:
@@ -608,7 +623,7 @@ def get_lead_calendar(
 	meetings: [{name, lead, lead_name, company_name, scheduled_at, duration_minutes, stage_label,
 	status, meeting_type, bde, bde_name, lead_owner}]}. A follow-up is a lead's earliest open
 	follow-up day, as on the Follow-up view; a cancelled meeting is left out. `mine` keeps the
-	leads they own or created, and the meetings they hold; `owner` one person's leads."""
+	leads they own, created or are assigned, and the meetings they hold; `owner` one person's leads."""
 	start, end = getdate(from_date), getdate(to_date)
 	if end < start:
 		frappe.throw(_("The calendar's end comes before its start."))
@@ -648,7 +663,7 @@ def get_lead_calendar(
 				limit_page_length=0,
 			)
 		}
-		theirs = set(owned_or_created(user)) if cint(mine) else None
+		theirs = set(my_leads(user)) if cint(mine) else None
 	names = get_full_names(
 		{row.lead_owner for row in leads.values() if row.lead_owner}
 		| {row.bde for row in meetings if row.bde}
@@ -691,12 +706,12 @@ def get_follow_up_counts(
 	owner: str | None = None, mine: bool | int | str = False, acting_user: str | None = None
 ) -> dict:
 	"""{overdue, today, tomorrow, week, later}: how many of the leads the acting user may see
-	(`owner`'s, or with `mine` the ones they own or created) have their earliest open follow-up in
-	each, as list_leads(view="follow_up", due=…) lists them."""
+	(`owner`'s, or with `mine` the ones they own, created or are assigned) have their
+	earliest open follow-up in each, as list_leads(view="follow_up", due=…) lists them."""
 	with acting_as(acting_user) as user:
 		filters = lead_filters(None, owner, None)
 		if cint(mine):
-			filters["name"] = ("in", owned_or_created(user) or [""])
+			filters["name"] = ("in", my_leads(user) or [""])
 		today = getdate()
 		buckets: dict[str, list] = {bucket: [] for bucket in DUE_BUCKETS}
 		for lead, day in open_follow_ups().items():
@@ -1066,6 +1081,7 @@ def lead_payload(name: str) -> dict:
 	lead.next_follow_up = next_follow_ups("Lead", [name]).get(name)
 	lead.whatsapp = whatsapp.lead_state(name)
 	lead.can_write = bool(frappe.has_permission("Lead", "write", name))  # a flag for the screen - nosemgrep
+	lead.assigned_to_me = bool(assigned_leads(frappe.session.user, name))
 	lead.can_call = can_call()
 	lead.numbers = numbers.numbers_of(name)
 	lead.can_remove_numbers = numbers.can_remove()

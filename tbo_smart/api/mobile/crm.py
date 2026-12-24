@@ -195,13 +195,13 @@ def get_leads(
 	`source` and `temperature` (Hot / Warm / Cold) filter; `metric` with `period` keeps the leads
 	one number of the leads overview counts (`tbo_smart.api.mobile.leads.get_overview`), converted
 	ones included, as the hub's list does; `owner` (one person in my sales scope, as the overview
-	takes it) keeps that person's leads. `mine` is the leads I own or created (the ones I created
-	and handed on I may read, not change); `created_by_me` keeps the ones I created or collected
+	takes it) keeps that person's leads. `mine` is the leads I own, created or am assigned
+	(the ones I created and handed on I may read, not change); `created_by_me` keeps the ones I created or collected
 	through the Lead Bank; `called`
 	keeps the leads called at least once, last called first (`called_from` / `called_to`: last
 	called in those days)."""
 	# hub_leads imports this module, so it is imported when it is needed
-	from tbo_smart.api.hub_leads import called_between, created_by, owned_or_created
+	from tbo_smart.api.hub_leads import called_between, created_by, my_leads
 
 	capabilities = require_crm()
 	mine = resolve_crm_scope(capabilities, scope) == "mine"
@@ -211,7 +211,7 @@ def get_leads(
 	filters.update(overview_filters(source, temperature, metric, period, owner))
 	keep = []
 	if mine:
-		keep.append(owned_or_created(frappe.session.user))
+		keep.append(my_leads(frappe.session.user))
 	if cint(created_by_me):
 		keep.append(created_by(frappe.session.user))
 	for names in keep:
