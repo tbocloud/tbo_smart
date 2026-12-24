@@ -185,6 +185,7 @@ class TestLeadOverview(FrappeTestCase):
 		self.assertEqual((sources[SOURCE]["new"], sources[SOURCE]["won"]), (2, 1))
 		[owner] = result["by_owner"]
 		self.assertEqual((owner["user"], owner["new"], owner["won"], owner["meetings_held"]), (BDE, 4, 1, 1))
+		self.assertEqual((owner["overdue"], result["totals"]["overdue_leads"]), (1, 1))
 
 	def test_stages_as_they_stood_at_the_end_of_a_day(self):
 		long_ago = add_days(now_datetime(), -40)

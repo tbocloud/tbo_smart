@@ -126,6 +126,7 @@ class LeadOverview(PipelineDashboard):
 		quotations = self.quotations()
 		pipeline = self.pipeline()
 		won_values = self.won_values([row.name for row in won])
+		overdue_by = self.overdue_by_owner()
 		open_stages = [row for row in pipeline if row["stage"] in OPEN_STATUSES]
 		return {
 			"from_date": self.from_date,
@@ -144,6 +145,7 @@ class LeadOverview(PipelineDashboard):
 				"lost": len(lost),
 				"stale": len(self.stale_leads()),
 				"overdue": self.overdue_follow_ups(),
+				"overdue_leads": sum(overdue_by.values()),
 				"hot": self.high_potential()["count"],
 				"open": sum(row["count"] for row in open_stages),
 				"open_value": flt(sum(row["value"] for row in open_stages), 2),
@@ -156,7 +158,9 @@ class LeadOverview(PipelineDashboard):
 			"funnel": self.funnel(new),
 			"lost_reasons": self.lost_reasons(),
 			"hot": self.high_potential(),
-			"by_owner": self.by_owner(new, contacted),
+			"by_owner": [
+				{**row, "overdue": cint(overdue_by.get(row["user"]))} for row in self.by_owner(new, contacted)
+			],
 			"by_segment": self.by_field("tbo_segment", new, won),
 			"by_source": self.by_field(lead_source.field(), new, won),
 		}
@@ -370,13 +374,25 @@ class LeadOverview(PipelineDashboard):
 		).run(pluck=True)
 
 	def overdue_leads(self) -> list[str]:
+		return [lead for lead, _owner in self.overdue_rows()]
+
+	def overdue_by_owner(self) -> dict:
+		"""{lead owner (None: nobody): their leads with a follow-up past its day now}, each lead
+		once: the `overdue` metric's list, per owner."""
+		counts = {}
+		for _lead, owner in self.overdue_rows():
+			counts[owner or None] = counts.get(owner or None, 0) + 1
+		return counts
+
+	def overdue_rows(self) -> tuple:
+		"""(lead, its owner) of each lead with a follow-up past its day now."""
 		ToDo = frappe.qb.DocType("ToDo")
 		Lead = self.Lead
 		return (
 			frappe.qb.from_(ToDo)
 			.join(Lead)
 			.on((ToDo.reference_type == "Lead") & (ToDo.reference_name == Lead.name))
-			.select(Lead.name)
+			.select(Lead.name, Lead.lead_owner)
 			.distinct()
 			.where(
 				(ToDo.status == OPEN)
@@ -384,7 +400,7 @@ class LeadOverview(PipelineDashboard):
 				& Lead.tbo_stage.isin(OPEN_STATUSES)
 				& self.lead_criterion()
 			)
-		).run(pluck=True)
+		).run()
 
 	def meeting_leads(self) -> list[str]:
 		return list({lead for lead, _number in self.held_meetings()})
