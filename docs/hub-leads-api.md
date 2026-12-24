@@ -235,7 +235,7 @@ Overview = {period, from_date, to_date, stages_on (null: now), scope ("own" | "t
   lost_reasons: [{reason, count}],
   hot: {count, rows: [{name, lead_name, organization, status, lead_score, lead_owner}]},
   by_owner: [{user, full_name, new, contacted, open, meetings_held, mom_pending, mom_rate,
-    quotations, quotations_sent, won}],
+    quotations, quotations_sent, won, overdue (their leads with a follow-up past its day now)}],
   by_segment / by_source: [{value (null: none), new, open, won}]}
 ```
 
@@ -1604,6 +1604,10 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.52 (2026-12-24):** `get_overview` counts the leads with a follow-up overdue now, each lead
+  once: `totals.overdue_leads`, and `overdue` per `by_owner` row (§2.4), so the hub's Sales Head
+  report no longer asks owner by owner. `totals.overdue` still counts follow-ups.
 
 - **v1.51 (2026-12-24):** `get_proposal_money` lists the `invoices` and `receipts` its
   `invoiced` and `advances` totals add up (§2.8), for the hub's sales report cards.
