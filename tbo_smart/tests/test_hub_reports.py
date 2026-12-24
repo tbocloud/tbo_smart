@@ -5,8 +5,10 @@ from frappe.utils import add_days, get_first_day, get_last_day, getdate
 
 from tbo_smart.api import hub_reports as hub
 from tbo_smart.test_utils import (
+	call_in_company,
 	make_approved_leave_record,
 	make_attendance,
+	make_company,
 	make_company_bank_account,
 	make_hub_proposal_record,
 	make_leave_type,
@@ -108,6 +110,23 @@ class TestHubReports(FrappeTestCase):
 		self.assertEqual(data["employees"], [])
 		self.assertEqual(data["leaves"], [])
 		self.assertEqual([row["employee"] for row in self.hr(HR_USER)["employees"]], [self.worker])
+
+	def test_a_call_for_one_company_names_its_employees_only(self):
+		frappe.set_user("Administrator")
+		home = frappe.db.get_value("Employee", self.worker, "company")
+		other = make_company("TBO Reports Other Co", "TROC", default_currency="SAR", country="Saudi Arabia")
+		frappe.set_user(HUB)
+		period = (str(self.start), str(self.end))
+
+		def data(company):
+			return call_in_company(company, hub.get_hr_data, *period, acting_user=HR_MANAGER)
+
+		self.assertIn(self.worker, [row["employee"] for row in data(home)["employees"]])
+		elsewhere = data(other)
+		self.assertEqual(elsewhere["employees"], [])
+		self.assertEqual((elsewhere["leaves"], elsewhere["attendance"]), ([], {}))
+		self.assertEqual(elsewhere["currency"], "SAR")
+		self.assertIn(self.worker, [row["employee"] for row in data(None)["employees"]])
 
 	def test_a_salesperson_gets_no_hr_data(self):
 		with self.assertRaises(frappe.PermissionError):

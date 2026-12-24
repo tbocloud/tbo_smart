@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.50
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.54
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -26,7 +26,7 @@ and every change to the API updates it in the same pull request.
   another user's `acting_user` is 403.
 - **One company** (`erp_company`, v1.47; `sales/company_scope.py`): every company's leads are on
   this one site, and the hub works in one company at a time. Any call here or in
-  `tbo_smart.api.hub_reports` may name the Company's name as `erp_company`; the call is then kept
+  `tbo_smart.api.hub_reports` and `tbo_smart.api.hub_hr` may name the Company's name as `erp_company`; the call is then kept
   to that company's leads and deals, for everyone, System Managers and Sales Managers included:
   lists and their counts, opening and writing (a lead of another company, or with no `company`,
   is 403), every figure counted from leads (overview, analysis, money, sales activity, daily
@@ -40,10 +40,15 @@ and every change to the API updates it in the same pull request.
   method lists it. It reads it before switching to the acting user: `frappe.set_user` empties
   `frappe.form_dict`, so read after it the company was always missing and an integration call
   answered for every company (fixed in v1.50).
+  The HR calls take it too (v1.54): `get_hr_data` (§2.36) names only that company's employees, in
+  its currency and working days, and `tbo_smart.api.hub_hr` (§2.39) lists and searches only its
+  records (`company_scope.record_filters`: by the record's company, else its employee's, else its
+  vacancy's), with those of no company, and starts a new record in it. A record opened by its ID
+  still follows the person's own permissions only.
   Not kept to it yet: what is counted per person rather than per lead (the daily report's calls
   and follow-ups done), the Business overview's invoices, collections, outstanding and profit,
   duplicates (they still name a match in another company), the Lead Bank, the lead mirror, and
-  the HR and Finance reports (the default company's).
+  the Finance report (the default company's).
   Before v1.47 the argument was dropped and nothing was kept to one company: a lead with no
   `company` passes a User Permission on Company, so the hub showed every company's leads.
   A lead with no company shows in no company, so the patch `v1.fill_lead_company` (v1.48) gives
@@ -114,7 +119,9 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 
 ```
 Row = {name, lead_name, company_name, email_id, mobile_no, tbo_stage, segment, lead_owner,
-  source (where it came from, `utm_source` from ERPNext v16 on), industry, state, district, org_size, owner_name, created_by (who created it), call_count (calls
+  source (where it came from, `utm_source` from ERPNext v16 on), industry, state, district, org_size, owner_name,
+  assigned_to: [full name] (who has an open ToDo on it, a follow-up included, v1.53),
+  created_by (who created it), call_count (calls
   it has had), score (0-100), next_follow_up (date | null), modified,
   latest_quotation: {name, tbo_quote_status, grand_total, currency, tbo_sent_on} | null,
   latest_proposal: {name, document_type (Proposal | Quotation), status, view_count, sent_on} | null}
@@ -1301,9 +1308,11 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
   leave_balances, attendance, salaries, projects}`.
   - `access`: `{leave_reasons, salaries}`; leave reasons go to HR Manager / HR User / System
     Manager, salaries to HR Manager / System Manager only.
-  - `working_days`: the days of the period less the default company's holiday list's holidays.
+  - `working_days`: the days of the period less the holidays of the holiday list of the call's
+    company (`erp_company`, else the default company).
   - `employees`: the active Employees the acting user may read, by their role permissions and
-    User Permissions (a company, a department), as in the desk's Employee list (only those
+    User Permissions (a company, a department), as in the desk's Employee list, of the call's
+    `erp_company` only when it names one (only those
     whose `user_id` is in `users`, when given): `{user, employee, employee_name, department,
     designation, date_of_joining}`. The leaves, balances, attendance and salaries are only
     these employees'.
@@ -1606,6 +1615,13 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.54 (2026-12-24):** the HR calls keep to `erp_company` (§1, "One company"): the HR report's
+  employees and what is read for them, and the HR lists, dashboards and link searches. Until now
+  HR saw every company's employees whichever company the hub was in.
+
+- **v1.53 (2026-12-24):** a list row carries `assigned_to`, the names of the people with an open
+  ToDo on the lead (§2.1), for the details behind the hub's sales report cards.
 
 - **v1.52 (2026-12-24):** `get_overview` counts the leads with a follow-up overdue now, each lead
   once: `totals.overdue_leads`, and `overdue` per `by_owner` row (§2.4), so the hub's Sales Head

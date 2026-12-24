@@ -473,6 +473,27 @@ def assigned_leads(user: str, lead: str | None = None) -> list[str]:
 	return frappe.get_all("ToDo", filters=filters, pluck="reference_name")
 
 
+def open_assignees(leads: list[str]) -> dict[str, list[str]]:
+	"""{lead: the users it is assigned to now}, first assigned first: whoever has an open ToDo on
+	it, a follow-up included, as `assigned_leads` counts them."""
+	assignees: dict[str, list[str]] = {}
+	for todo in frappe.get_all(
+		"ToDo",
+		filters={
+			"reference_type": "Lead",
+			"reference_name": ("in", leads or [""]),
+			"allocated_to": ("is", "set"),
+			"status": "Open",
+		},
+		fields=["reference_name", "allocated_to"],
+		order_by="creation asc",
+	):
+		users = assignees.setdefault(todo.reference_name, [])
+		if todo.allocated_to not in users:
+			users.append(todo.allocated_to)
+	return assignees
+
+
 def created_by(user: str) -> list[str]:
 	"""The leads `user` created: made by them, or collected by them through the Lead Bank, whose
 	leads the integration user inserts (the list query still applies who may see what)."""
@@ -727,7 +748,8 @@ def serialize_rows(rows: list) -> list[dict]:
 	names = [row.name for row in rows]
 	follow_ups = next_follow_ups("Lead", names)
 	calls = call_counts("Lead", names)
-	owners = get_full_names({row.lead_owner for row in rows if row.lead_owner})
+	assignees = open_assignees(names)
+	people = get_full_names({row.lead_owner for row in rows if row.lead_owner}.union(*assignees.values()))
 	# where each lead stands with the client, for the list row: two queries for the page
 	quotations = latest_quotations(names)
 	proposals = latest_proposals(names) if proposals_enabled() else {}
@@ -753,7 +775,8 @@ def serialize_rows(rows: list) -> list[dict]:
 			"district": row.district,
 			"org_size": row.org_size,
 			"lead_owner": row.lead_owner,
-			"owner_name": owners.get(row.lead_owner),
+			"owner_name": people.get(row.lead_owner),
+			"assigned_to": [people.get(user) or user for user in assignees.get(row.name, [])],
 			"created_by": row.get("created_by"),
 			"call_count": calls.get(row.name, 0),
 			"score": cint(row.score),

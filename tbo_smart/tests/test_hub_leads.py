@@ -96,6 +96,21 @@ class TestHubLeads(FrappeTestCase):
 		rows = hub.list_leads(view="mine", acting_user=BDE)["rows"]
 		self.assertEqual([row["name"] for row in rows], [self.mine])
 
+	def test_list_rows_name_who_the_lead_is_assigned_to_while_it_is_open(self):
+		def assigned():
+			rows = hub.list_leads(acting_user=BDE2)["rows"]
+			return next(row["assigned_to"] for row in rows if row["name"] == self.theirs)
+
+		self.assertEqual(assigned(), [])
+		frappe.set_user("Administrator")
+		# two follow-ups of one person name them once
+		tasks = [make_lead_task(self.theirs, today(), BDE) for _ in range(2)]
+		frappe.set_user(HUB)
+		self.assertEqual(assigned(), [frappe.utils.get_fullname(BDE)])
+		for task in tasks:
+			frappe.db.set_value("ToDo", task, "status", "Closed")
+		self.assertEqual(assigned(), [])
+
 	def test_my_leads_lists_what_they_collected_through_the_lead_bank_and_only_reads_it(self):
 		# the Lead Bank inserts as the integration user and gives the lead to someone else
 		frappe.set_user("Administrator")

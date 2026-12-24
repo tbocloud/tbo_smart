@@ -8,7 +8,8 @@ Every method runs as the acting user (hub_leads.acting_as) and is refused unless
 HR role (hub_reports.HR_ROLES); within that, the user's own permissions and HRMS's validations
 apply, exactly as on the desk. Only the HR doctypes below are reachable, salaries and pay and bank
 details only for the roles that may read them; private text (leave reasons, grievance details)
-stays out of lists and dashboards and shows on a record's own page, as on the desk.
+stays out of lists and dashboards and shows on a record's own page, as on the desk. A call that
+names the hub's company (`erp_company`) lists and searches that company's records only.
 """
 
 import base64
@@ -23,6 +24,7 @@ from tbo_smart.api.hub_leads import acting_as
 from tbo_smart.api.hub_reports import HR_ROLES, MAX_ROWS, SALARY_ROLES, has, parse_list
 from tbo_smart.api.mobile.manager import decide_approval, pick_workflow_action
 from tbo_smart.lead_pipeline.lead_files import MAX_FILE_BYTES, TYPES
+from tbo_smart.sales import company_scope
 
 # what the hub's HR pages list
 READ_DOCTYPES = {
@@ -374,7 +376,10 @@ def get_hr_rows(
 			doctype,
 			fields=wanted,
 			# a filter on a field the site hasn't is left out: the hub checks its rows again
-			filters=[f for f in parse_list(filters) or [] if readable(f[0])],
+			filters=[
+				*(f for f in parse_list(filters) or [] if readable(f[0])),
+				*company_scope.record_filters(doctype),
+			],
 			limit_page_length=MAX_ROWS,
 			order_by="creation desc",
 		)
@@ -405,7 +410,7 @@ def get_hr_list(
 		rows = frappe.get_list(
 			doctype,
 			fields=list(dict.fromkeys(fields)),
-			filters=list_filters(columns, filters),
+			filters=[*list_filters(columns, filters), *company_scope.record_filters(doctype)],
 			or_filters=search_filters(meta, search),
 			limit_page_length=LIST_LIMIT,
 			order_by="modified desc",
@@ -498,7 +503,7 @@ def get_hr_form(
 		if not frappe.has_permission(doctype, "create"):
 			frappe.throw(_("You may not create {0}.").format(_(doctype)), frappe.PermissionError)
 		meta = frappe.get_meta(doctype)
-		blank = mapped_doc(doctype, from_doctype, from_name) if from_doctype else frappe.new_doc(doctype)
+		blank = mapped_doc(doctype, from_doctype, from_name) if from_doctype else blank_doc(doctype)
 		creatable = creatable_setup()
 		fields = [form_field(doctype, f, blank, creatable) for f in form_fields(meta)]
 		if named_by_hand(meta):
@@ -650,7 +655,7 @@ def search_hr_link(
 		rows = frappe.get_list(
 			doctype,
 			fields=["name", *([title] if title else [])],
-			filters=fits,
+			filters=[*fits, *company_scope.record_filters(doctype)],
 			or_filters=or_filters if txt.strip() else None,
 			limit_page_length=SEARCH_LIMIT,
 			order_by="modified desc",
@@ -681,7 +686,7 @@ def create_hr_record(
 		values = frappe.parse_json(values) if isinstance(values, str) else values or {}
 		meta = frappe.get_meta(doctype)
 		allowed = {f.fieldname for f in form_fields(meta)}
-		doc = mapped_doc(doctype, from_doctype, from_name) if from_doctype else frappe.new_doc(doctype)
+		doc = mapped_doc(doctype, from_doctype, from_name) if from_doctype else blank_doc(doctype)
 		doc.update({k: v for k, v in values.items() if k in allowed and v not in (None, "")})
 		for table in form_tables(meta):
 			for row in values.get(table.fieldname) or []:
@@ -797,11 +802,20 @@ def get_hr_doc(
 		return record(doc)
 
 
+def blank_doc(doctype: str):
+	"""A new `doctype` as the desk starts one, in the company the call keeps to."""
+	doc = frappe.new_doc(doctype)
+	company = company_scope.current()
+	if company and doc.meta.has_field("company"):
+		doc.company = company
+	return doc
+
+
 def new_record(doctype: str, from_doctype: str | None = None, from_name: str | None = None):
 	"""A new `doctype` with the defaults the desk's form starts with, or mapped (MAPPERS)."""
 	if not frappe.has_permission(doctype, "create"):
 		frappe.throw(_("You may not create {0}.").format(_(doctype)), frappe.PermissionError)
-	return mapped_doc(doctype, from_doctype, from_name) if from_doctype else frappe.new_doc(doctype)
+	return mapped_doc(doctype, from_doctype, from_name) if from_doctype else blank_doc(doctype)
 
 
 def record(doc) -> dict:

@@ -6,8 +6,10 @@ from frappe.utils import add_days, getdate
 
 from tbo_smart.api import hub_hr as hr
 from tbo_smart.test_utils import (
+	call_in_company,
 	ensure_expense_claim_payable_account,
 	make_approved_leave_record,
+	make_company,
 	make_expense_claim_type,
 	make_job_offer,
 	make_leave_type,
@@ -71,6 +73,35 @@ class TestHubHr(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			hr.get_hr_rows("Salary Slip", ["name"], acting_user=HR_USER)
 		self.assertIn("rows", hr.get_hr_rows("Salary Slip", ["name"], acting_user=HR_MANAGER))
+
+	def test_a_call_for_one_company_reads_its_records_only(self):
+		frappe.set_user("Administrator")
+		home = frappe.db.get_value("Employee", self.worker, "company")
+		other = make_company("TBO Hub HR Other Co", "THHO")
+		frappe.set_user(HUB)
+
+		def ask(company, method, *args):
+			return call_in_company(company, method, *args, acting_user=HR_MANAGER)
+
+		def people(company):
+			return [r["name"] for r in ask(company, hr.get_hr_rows, "Employee", ["name"])["rows"]]
+
+		def found(company):
+			return [r["value"] for r in ask(company, hr.search_hr_link, "Employee", WORKER)]
+
+		self.assertIn(self.worker, people(home))
+		self.assertIn(self.worker, people(None))
+		self.assertEqual(people(other), [])
+		self.assertIn("rows", ask(other, hr.get_hr_rows, "Job Applicant", ["name"]))
+		self.assertTrue(ask(home, hr.get_hr_list, "Leave Application")["rows"])
+		self.assertEqual(ask(other, hr.get_hr_list, "Leave Application")["rows"], [])
+		self.assertNotIn(self.worker, found(other))
+		# a setup record belongs to every company, and a new record starts in this one
+		types = [r["value"] for r in ask(other, hr.search_hr_link, "Leave Type", self.leave_type)]
+		self.assertIn(self.leave_type, types)
+		form = ask(other, hr.get_hr_form, "Employee")
+		company = next(f for f in form["fields"] if f["fieldname"] == "company")
+		self.assertEqual(company["default"], other)
 
 	def test_a_record_types_own_list(self):
 		listed = hr.get_hr_list("Leave Application", acting_user=HR_MANAGER)
