@@ -9,6 +9,7 @@ from frappe.utils import cint, flt
 from tbo_smart.ai import reset_provider_state
 from tbo_smart.api.mobile.auth import GUID, parse_tenant_ids
 from tbo_smart.finance.access import sync_crm_read
+from tbo_smart.microsoft365 import settings_problem as microsoft365_problem
 from tbo_smart.smart_leads.notify import teams_url_problem
 
 LADDER_FIELDS = ("lead_ladder_l1_days", "lead_ladder_l2_days", "lead_ladder_l3_days")
@@ -50,6 +51,7 @@ class TBOSmartSettings(Document):
 		enable_finance_workflow: DF.Check
 		escalation_finance_manager: DF.Link | None
 		escalation_sales_head: DF.Link | None
+		enable_m365_accounts: DF.Check
 		enable_microsoft_sso: DF.Check
 		enable_prospecting: DF.Check
 		enable_mobile_push: DF.Check
@@ -61,6 +63,13 @@ class TBOSmartSettings(Document):
 		management_digest_recipients: DF.SmallText | None
 		microsoft_mobile_client_id: DF.Data | None
 		microsoft_tenant_id: DF.SmallText | None
+		m365_client_id: DF.Data | None
+		m365_client_secret: DF.Password | None
+		m365_company: DF.Link | None
+		m365_domain: DF.Data | None
+		m365_secret_expires_on: DF.Date | None
+		m365_tenant_id: DF.Data | None
+		m365_usage_location: DF.Data | None
 		oauth_client: DF.Link | None
 		prospect_categories: DF.Table[TBOProspectCategory]
 		prospect_dataforseo_enabled: DF.Check
@@ -95,6 +104,7 @@ class TBOSmartSettings(Document):
 		self.validate_telephony()
 		self.ensure_callerdesk_token()
 		self.validate_prospecting()
+		self.validate_microsoft365()
 
 	def on_update(self):
 		self.grant_finance_crm_read()
@@ -216,6 +226,16 @@ class TBOSmartSettings(Document):
 			frappe.db.get_value("TBO Lead Department", self.prospect_default_department, "is_active")
 		):
 			frappe.throw(_("The default prospecting department must be active."))
+
+	def validate_microsoft365(self):
+		"""The app registration's GUIDs, the domain and the country code, refused here rather than
+		when HR first clicks Create Microsoft 365 account."""
+		for fieldname in ("m365_tenant_id", "m365_client_id", "m365_domain"):
+			self.set(fieldname, (self.get(fieldname) or "").strip().lower() or None)
+		self.m365_usage_location = (self.m365_usage_location or "").strip().upper() or None
+		problem = microsoft365_problem(self)
+		if problem:
+			frappe.throw(problem)
 
 	def forget_ai_failures(self):
 		"""A fixed key or model is tried at once, not after the 30-minute pause."""

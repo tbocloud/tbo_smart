@@ -26,16 +26,17 @@ def setup_telephony() -> None:
 	set_default_settings()
 
 
-def set_default_settings() -> None:
+def set_default_settings(fields: tuple = DEFAULT_FIELDS) -> None:
+	"""Write each field's JSON default to TBO Smart Settings where the field was never saved."""
 	Singles = frappe.qb.DocType("Singles")
 	saved = set(
 		frappe.qb.from_(Singles)
 		.select(Singles.field)
-		.where((Singles.doctype == SETTINGS) & Singles.field.isin(DEFAULT_FIELDS))
+		.where((Singles.doctype == SETTINGS) & Singles.field.isin(fields))
 		.run(pluck=True)
 	)
 	meta = frappe.get_meta(SETTINGS)
-	for fieldname in DEFAULT_FIELDS:
+	for fieldname in fields:
 		default = meta.get_field(fieldname).default
 		if fieldname not in saved and default is not None:
 			frappe.db.set_single_value(SETTINGS, fieldname, default)

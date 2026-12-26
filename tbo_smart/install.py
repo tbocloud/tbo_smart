@@ -6,6 +6,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from tbo_smart.checkin.setup import setup_checkin_location
 from tbo_smart.finance.setup import setup_finance
 from tbo_smart.lead_pipeline.setup import setup_lead_pipeline
+from tbo_smart.microsoft365 import setup_microsoft365
 from tbo_smart.quotation_control import COMMISSION_FIELD
 from tbo_smart.sales.call_batches.setup import after_migrate as setup_call_batches
 from tbo_smart.smart_leads.setup import setup_smart_leads
@@ -31,6 +32,7 @@ def after_install():
 	setup_lead_pipeline()
 	setup_call_batches()
 	setup_telephony()
+	setup_microsoft365()
 
 
 def setup_quotation_approval():
