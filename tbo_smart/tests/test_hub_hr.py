@@ -1,5 +1,7 @@
 import base64
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate
@@ -10,7 +12,9 @@ from tbo_smart.test_utils import (
 	ensure_expense_claim_payable_account,
 	make_approved_leave_record,
 	make_company,
+	make_designation,
 	make_expense_claim_type,
+	make_interview,
 	make_job_offer,
 	make_leave_type,
 	make_onboarding_template,
@@ -306,6 +310,25 @@ class TestHubHr(FrappeTestCase):
 			frappe.db.get_value("Employee Onboarding", made["name"], "boarding_status"), "Completed"
 		)
 
+	def test_an_employee_is_made_from_an_accepted_job_offer_once(self):
+		applicant, offer = make_job_offer("hubhr.offeraccepted@tbosmart.test")
+		page = hr.get_hr_doc("Employee", None, "Job Offer", offer, acting_user=HR_USER)
+		self.assertTrue(page["doc"]["__islocal"])
+		self.assertEqual(page["doc"]["status"], "Active")
+		self.assertEqual(page["doc"]["first_name"], page["doc"]["employee_name"])
+		self.assertEqual(page["doc"]["designation"], make_designation())
+
+		frappe.db.set_value("Job Offer", offer, "status", "Awaiting Response")
+		with self.assertRaises(frappe.ValidationError):
+			hr.get_hr_doc("Employee", None, "Job Offer", offer, acting_user=HR_USER)
+
+		frappe.db.set_value("Job Offer", offer, "status", "Accepted")
+		linked = {"job_offer": offer, "job_applicant": applicant}
+		has_field = frappe.get_meta("Employee").has_field
+		frappe.db.set_value("Employee", self.worker, {k: v for k, v in linked.items() if has_field(k)})
+		with self.assertRaises(frappe.ValidationError):
+			hr.get_hr_doc("Employee", None, "Job Offer", offer, acting_user=HR_USER)
+
 	# --- a record's own page ------------------------------------------------------------
 
 	def test_a_record_page_shows_every_field_the_user_may_read(self):
@@ -425,6 +448,28 @@ class TestHubHr(FrappeTestCase):
 		self.assertEqual(fields["tbo_interview_mode"]["options"].split("\n"), ["", "Online", "Offline"])
 		self.assertIn("Online", fields["tbo_meeting_link"]["mandatory_depends_on"])
 		self.assertIn("Offline", fields["tbo_interview_place"]["mandatory_depends_on"])
+
+	def test_an_interview_still_to_be_held_moves_without_hrms_emailing(self):
+		applicant, _offer = make_job_offer("hubhr.interviewed@tbosmart.test", submit=False)
+		name = make_interview(applicant)
+
+		def save(**values):
+			doc = hr.get_hr_doc("Interview", name, acting_user=HR_USER)["doc"]
+			return hr.save_hr_doc({**doc, **values}, acting_user=HR_USER)["doc"]
+
+		with patch("frappe.sendmail") as sendmail:
+			# the page's 09:00 is HRMS's 9:00:00, so the time hasn't changed here
+			save(from_time="09:00", tbo_meeting_link="https://meet.example.com/second")
+			moved = save(scheduled_on="2027-01-06", from_time="08:15", to_time="08:45")
+		sendmail.assert_not_called()
+		self.assertEqual(
+			(moved["scheduled_on"], moved["from_time"], moved["to_time"], moved["tbo_meeting_link"]),
+			("2027-01-06", "8:15:00", "8:45:00", "https://meet.example.com/second"),
+		)
+		# once held it stays when it was
+		save(status="Cleared")
+		with self.assertRaises(frappe.CannotChangeConstantError):
+			save(from_time="07:00")
 
 	def test_only_the_desk_buttons_listed_can_be_pressed(self):
 		leave = frappe.get_all("Leave Application", {"employee": self.worker}, pluck="name")[0]

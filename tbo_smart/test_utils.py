@@ -4187,7 +4187,10 @@ def make_designation(name: str = "TBO Smart Hub Analyst") -> str:
 
 def make_job_offer(applicant_email: str, submit: bool = True) -> tuple[str, str]:
 	"""A Job Applicant and a Job Offer made to them (submitted unless `submit` is False):
-	(applicant, offer)."""
+	(applicant, offer). Made as Administrator: on HRMS 15 only HR User may, and accepting the offer
+	saves the applicant as the session's user."""
+	caller = frappe.session.user
+	frappe.set_user("Administrator")
 	applicant = frappe.db.get_value("Job Applicant", {"email_id": applicant_email})
 	if not applicant:
 		applicant = (
@@ -4214,7 +4217,45 @@ def make_job_offer(applicant_email: str, submit: bool = True) -> tuple[str, str]
 	).insert(ignore_permissions=True)
 	if submit:
 		offer.submit()
+	frappe.set_user(caller)
 	return applicant, offer.name
+
+
+def make_interview(applicant: str, kind: str = "TBO Smart Hub Round") -> str:
+	"""A Pending interview of `applicant` on 5 January 2027, 9:00 to 9:30, online, in a round named
+	`kind` (an Interview Type on HRMS 16, an Interview Round before it)."""
+	meta = frappe.get_meta("Interview")
+	round_field = "interview_type" if meta.has_field("interview_type") else "interview_round"
+	round_doctype = meta.get_field(round_field).options
+	if not frappe.db.exists(round_doctype, kind):
+		skill = "TBO Smart Hub Skill"
+		if not frappe.db.exists("Skill", skill):
+			frappe.get_doc({"doctype": "Skill", "skill_name": skill}).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": round_doctype,
+				"interview_type_name": kind,
+				"round_name": kind,
+				"expected_skill_set": [{"skill": skill}],
+			}
+		).insert(ignore_permissions=True)
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Interview",
+				"job_applicant": applicant,
+				round_field: kind,
+				"status": "Pending",
+				"scheduled_on": "2027-01-05",
+				"from_time": "09:00",
+				"to_time": "09:30",
+				"tbo_interview_mode": "Online",
+				"tbo_meeting_link": "https://meet.example.com/first",
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
 
 
 def make_onboarding_template(title: str = "TBO Smart Hub Onboarding") -> str:

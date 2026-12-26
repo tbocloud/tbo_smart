@@ -23,6 +23,7 @@ from frappe.utils import cint
 from tbo_smart.api.hub_leads import acting_as
 from tbo_smart.api.hub_reports import HR_ROLES, MAX_ROWS, SALARY_ROLES, has, parse_list
 from tbo_smart.api.mobile.manager import decide_approval, pick_workflow_action
+from tbo_smart.interviews import move_interview
 from tbo_smart.lead_pipeline.lead_files import MAX_FILE_BYTES, TYPES
 from tbo_smart.sales import company_scope
 
@@ -136,6 +137,7 @@ MAPPERS = {
 		"Employee Onboarding",
 		"Employee",
 	): "hrms.hr.doctype.employee_onboarding.employee_onboarding.make_employee",
+	("Job Offer", "Employee"): "tbo_smart.api.hub_hr.employee_from_offer",
 }
 # what a submitted record offers, besides being opened: {doctype: {action: check on its row}}
 DONE_ACTIONS = {
@@ -604,7 +606,30 @@ def mapped_doc(doctype: str, from_doctype: str, from_name: str):
 	if not mapper:
 		frappe.throw(_("{0} can't be made from {1} here.").format(_(doctype), _(from_doctype)))
 	frappe.has_permission(from_doctype, "read", from_name, throw=True)
-	return frappe.get_attr(mapper)(from_name)
+	doc = frappe.get_attr(mapper)(from_name)
+	if doctype == "Employee" and not doc.first_name:
+		# HRMS maps only the whole name, but asks for the first
+		doc.first_name = doc.employee_name
+	return doc
+
+
+def employee_from_offer(job_offer: str):
+	"""The Employee HRMS maps from an accepted offer, once per offer. HRMS copies the offer's
+	status (Accepted), which isn't one an Employee may have."""
+	docstatus, status, applicant = frappe.db.get_value(
+		"Job Offer", job_offer, ["docstatus", "status", "job_applicant"]
+	)
+	if docstatus != 1 or status != "Accepted":
+		frappe.throw(_("An employee is made from a submitted job offer that was accepted."))
+	# HRMS 16 links the employee to the offer, 15 to the applicant
+	link = "job_offer" if frappe.get_meta("Employee").has_field("job_offer") else "job_applicant"
+	made_from = job_offer if link == "job_offer" else applicant
+	employee = made_from and frappe.db.get_value("Employee", {link: made_from})
+	if employee:
+		frappe.throw(_("Employee {0} was already made from this job offer.").format(employee))
+	doc = frappe.get_attr("hrms.hr.doctype.job_offer.job_offer.make_employee")(job_offer)
+	doc.status = "Active"
+	return doc
 
 
 def form_fields(meta) -> list:
@@ -1030,6 +1055,8 @@ def save_hr_doc(
 				target.set("__newname", (values.get("__newname") or "").strip())
 			amend_from(target, values.get("amended_from"))
 			copy_template_activities(target)
+		elif doctype == "Interview":
+			move_interview(target)
 		if action == "Submit":
 			target.submit()
 		else:
