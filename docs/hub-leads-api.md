@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.57
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.58
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -1537,6 +1537,17 @@ record and can be created from its list where the user has create permission.
 - **`get_hr_file(file_url)`** (GET): the file itself (a download, not JSON), when the user may
   read it on the desk and it belongs to a record the hub reaches (or to none).
 
+- **`save_joining_details(job_offer, details)`** (POST; `details` `{field: value}`): what the person
+  who accepted the offer filled in on the hub's public page, kept in **TBO Joining Details** (one per
+  offer; sending again replaces it): `first_name`*, `middle_name`, `last_name`, `gender`*,
+  `date_of_birth`*, `marital_status`, `blood_group`, `cell_number`*, `current_address`*,
+  `permanent_address`*, `person_to_be_contacted`*, `relation`*, `emergency_phone_number`*,
+  `bank_name`, `bank_ac_no`, `ifsc_code`, `pan_number` (* required). The hub has nobody signed in
+  there, so the acting user is whoever sent the person the link; they need an HR role. Refused
+  unless the offer is submitted and Accepted with no employee yet. An Employee made from the offer,
+  or from an onboarding of that offer, starts with these values (`mapped_doc`). HR opens it as any
+  record; its bank name and account show only to `SALARY_ROLES`. Deleting the offer deletes them. Returns `{name}`.
+
 - **An Interview's own fields** (`tbo_smart/interviews.py`, added on migrate where HRMS is
   installed): `tbo_interview_mode` (Online or Offline, required on a new one),
   `tbo_meeting_link` (a URL, required when online) and `tbo_interview_place` (required when
@@ -1652,6 +1663,9 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 ## Changelog
 
+- **v1.58 (2026-12-27):** `save_joining_details` keeps what a person who accepted an offer filled in
+  (new doctype TBO Joining Details), and an Employee made from the offer or its onboarding starts
+  with it (§2.39).
 - **v1.57 (2026-12-27):** an Employee can be made from an accepted Job Offer (§2.39 `MAPPERS`), and
   `save_hr_doc` can move an interview still to be held.
 - **v1.56 (2026-12-27):** an Interview says whether it is online or offline (§2.39): fields

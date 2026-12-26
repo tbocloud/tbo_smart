@@ -1,5 +1,4 @@
 import base64
-
 from unittest.mock import patch
 
 import frappe
@@ -328,6 +327,53 @@ class TestHubHr(FrappeTestCase):
 		frappe.db.set_value("Employee", self.worker, {k: v for k, v in linked.items() if has_field(k)})
 		with self.assertRaises(frappe.ValidationError):
 			hr.get_hr_doc("Employee", None, "Job Offer", offer, acting_user=HR_USER)
+
+	def test_an_employee_starts_with_what_the_person_filled_in(self):
+		details = {
+			"first_name": "Asha",
+			"last_name": "Rao",
+			"gender": "Female",
+			"date_of_birth": "1998-04-12",
+			"cell_number": "+91 9800000000",
+			"current_address": "12 Lake Road",
+			"permanent_address": "12 Lake Road",
+			"person_to_be_contacted": "Ravi Rao",
+			"relation": "Father",
+			"emergency_phone_number": "+91 9800000001",
+			"bank_ac_no": "000123",
+			"status": "Left",
+		}
+		_applicant, offer = make_job_offer("hubhr.joining@tbosmart.test")
+		with self.assertRaises(frappe.PermissionError):
+			hr.save_joining_details(offer, details, acting_user=SELLER)
+		with self.assertRaises(frappe.ValidationError):
+			hr.save_joining_details(offer, {**details, "date_of_birth": "2999-01-01"}, acting_user=HR_USER)
+		hr.save_joining_details(offer, {**details, "blood_group": "O+"}, acting_user=HR_USER)
+		# sent again, the newer answer counts
+		hr.save_joining_details(offer, details, acting_user=HR_USER)
+
+		page = hr.get_hr_doc("Employee", None, "Job Offer", offer, acting_user=HR_MANAGER)["doc"]
+		self.assertEqual((page["first_name"], page["last_name"]), ("Asha", "Rao"))
+		self.assertEqual(str(page["date_of_birth"]), "1998-04-12")
+		self.assertEqual(page["bank_ac_no"], "000123")
+		self.assertEqual(page["status"], "Active")
+		self.assertFalse(page.get("blood_group"))
+		# bank details only for the salary roles
+		kept = hr.get_hr_doc("TBO Joining Details", offer, acting_user=HR_USER)["doc"]
+		self.assertEqual(kept["cell_number"], details["cell_number"])
+		self.assertNotIn("bank_ac_no", kept)
+
+		# not for an offer that isn't accepted
+		frappe.db.set_value("Job Offer", offer, "status", "Awaiting Response")
+		with self.assertRaises(frappe.ValidationError):
+			hr.save_joining_details(offer, details, acting_user=HR_USER)
+
+		# HRMS gives a deleted offer's number again: the details don't stay for the next person
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc("Job Offer", offer)
+		doc.cancel()
+		doc.delete()
+		self.assertFalse(frappe.db.exists("TBO Joining Details", offer))
 
 	# --- a record's own page ------------------------------------------------------------
 
