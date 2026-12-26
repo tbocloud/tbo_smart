@@ -378,9 +378,7 @@ def change_requests(doc) -> str:
 	text = clauses(doc, "Change Requests")
 	day_rate = flt(setting("proposal_day_rate"))
 	if day_rate:
-		rate = _("Changes are charged at {0} a person-day.").format(
-			builder.money(day_rate, builder.default_currency())
-		)
+		rate = _("Changes are charged at {0} a person-day.").format(builder.company_money(doc, day_rate))
 		text = "\n\n".join(part for part in (text, rate) if part)
 	return text
 
@@ -398,7 +396,7 @@ def agreed_amc(doc) -> str:
 	for line in builder.lines(plan.body):
 		label, _sep, value = line.partition("|")
 		rows.append((label.strip(), value.strip()))
-	rows.append((_("Yearly fee"), builder.money(plan.amount, builder.default_currency())))
+	rows.append((_("Yearly fee"), builder.company_money(doc, plan.amount)))
 	note = _(
 		"The {0} plan starts when the warranty ends and is billed yearly, separate from the project price."
 	).format(plan.title)

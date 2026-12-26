@@ -17,6 +17,7 @@ from frappe.query_builder.functions import Count, Sum
 from frappe.utils import cint, flt, fmt_money, getdate, today
 
 from tbo_smart import ai
+from tbo_smart.finance import get_default_company
 from tbo_smart.lead_pipeline import proposal_media as media
 from tbo_smart.lead_pipeline import rate_card, setting
 
@@ -118,6 +119,10 @@ def scoping_answers(raw, solution_type: str | None = None) -> dict:
 		"price_basis": raw.get("price_basis") if raw.get("price_basis") in PRICE_BASES else "Module",
 		"app_prices": app_prices(raw.get("app_prices")),
 		"custom_price": price_or_none(raw.get("custom_price")),
+		# the currency every price here is in (None: the company's) and the company currency one unit
+		# of it is worth, both set by `settle_currency`, never by the caller alone
+		"currency": str(raw.get("currency") or "").strip()[:140] or None,
+		"exchange_rate": max(flt(raw.get("exchange_rate")), 0) or None,
 	}
 	if not answers["customisation"]:
 		answers["customisations"] = []
@@ -582,9 +587,8 @@ def amc(doc) -> str:
 				features.append(label.strip())
 			own[label.strip()] = value.strip()
 		values.append(own)
-	currency = default_currency()
 	rows = [(feature, *(own.get(feature, "–") for own in values)) for feature in features]
-	rows.append((_("Yearly fee"), *(money(plan.amount, currency) for plan in plans)))
+	rows.append((_("Yearly fee"), *(company_money(doc, plan.amount) for plan in plans)))
 	note = _("Optional: billed yearly from go-live, separate from the project price above.")
 	recommended = scoping_answers(doc.scoping, doc.solution_type)["amc_plan"]
 	if recommended in {plan.title for plan in plans}:
@@ -608,7 +612,7 @@ def out_of_scope(doc) -> str:
 	if day_rate:
 		items.append(
 			_("Work after sign-off is a change request at {0} a person-day.").format(
-				money(day_rate, default_currency())
+				company_money(doc, day_rate)
 			)
 		)
 	else:
@@ -653,13 +657,121 @@ def format_days(value: float) -> str:
 	return f"{flt(value):g}"
 
 
+def money(value, currency: str) -> str:
+	# lakhs and crores are how rupees are grouped, not another country's money
+	indian = frappe.db.get_default("number_format") == "#,##,###.##"
+	return fmt_money(
+		flt(value), currency=currency, format="#,###.##" if indian and currency != "INR" else None
+	)
+
+
+# ---------- the currency (docs/proposals.md §4.1a) ----------
+
+
 def default_currency() -> str:
-	company = frappe.defaults.get_global_default("company")
+	"""The currency of the company the quotations are made in: list prices and settings are in it."""
+	company = get_default_company()
 	return (company and frappe.get_cached_value("Company", company, "default_currency")) or "INR"
 
 
-def money(value, currency: str) -> str:
-	return fmt_money(flt(value), currency=currency)
+def currencies() -> list[dict]:
+	"""What a proposal can be priced in: the currencies enabled in ERPNext, [{name, symbol}]."""
+	return frappe.get_all(
+		"Currency",
+		filters={"enabled": 1},
+		fields=["name", "symbol"],
+		order_by="name asc",
+		limit_page_length=0,
+	)
+
+
+def exchange_rate(currency: str) -> float:
+	"""The company currency one unit of `currency` is worth today: ERPNext's Currency Exchange, else
+	the rate service set in Currency Exchange Settings."""
+	from erpnext.setup.utils import get_exchange_rate
+
+	if not frappe.db.get_value("Currency", currency, "enabled"):
+		frappe.throw(_("{0} isn't an enabled currency.").format(currency))
+	company_currency = default_currency()
+	if currency == company_currency:
+		return 1.0
+	rate = flt(get_exchange_rate(currency, company_currency, today(), "for_selling"))
+	if not rate:
+		frappe.clear_last_message()  # ERPNext's own notice: the error below says what to do
+		frappe.throw(
+			_("There is no exchange rate from {0} to {1}. Add one in ERPNext, Currency Exchange.").format(
+				currency, company_currency
+			)
+		)
+	return rate
+
+
+def settle_currency(answers: dict, saved: dict | None = None) -> float:
+	"""Fix the answers' exchange rate: the one `saved` with the same currency, so prices don't drift
+	from one save to the next, else today's. A currency once set never goes blank again. Returns
+	what turns an amount in the saved currency into one in this (1: it didn't change)."""
+	saved = saved or {}
+	currency = answers["currency"] = answers["currency"] or saved.get("currency")
+	before = flt(saved.get("exchange_rate")) or 1.0
+	if not currency:
+		answers["exchange_rate"] = None
+	elif currency == saved.get("currency") and saved.get("exchange_rate"):
+		answers["exchange_rate"] = saved["exchange_rate"]
+	else:
+		answers["exchange_rate"] = exchange_rate(currency)
+	return before / (answers["exchange_rate"] or 1.0)
+
+
+def currency_of(answers: dict) -> str:
+	return answers["currency"] or default_currency()
+
+
+def in_currency(answers: dict, value) -> float:
+	"""A company-currency amount (a list price, a setting) in the proposal's currency."""
+	rate = flt(answers["exchange_rate"]) or 1.0
+	return flt(value) if rate == 1 else flt(flt(value) / rate, 2)
+
+
+def company_money(doc, value) -> str:
+	"""A company-currency amount as the client reads it: in the proposal's currency."""
+	answers = scoping_answers(doc.scoping, doc.solution_type)
+	return money(in_currency(answers, value), currency_of(answers))
+
+
+def currency_values(doc) -> dict:
+	"""The quotation's currency and rate; nothing while the proposal has no currency of its own, so
+	the quotation keeps the one it has."""
+	answers = scoping_answers(doc.scoping, doc.solution_type)
+	if not answers["currency"]:
+		return {}
+	return {"currency": answers["currency"], "conversion_rate": answers["exchange_rate"]}
+
+
+def form_in_currency(doc, form: dict) -> dict:
+	"""The quotation builder's form with its catalogue priced in the proposal's currency."""
+	answers = scoping_answers(doc.scoping, doc.solution_type)
+	if not answers["currency"]:
+		return form
+	form["currency"] = answers["currency"]
+	catalogue = form["catalogue"]
+	for row in [*catalogue["services"], *(line for pack in catalogue["packages"] for line in pack["items"])]:
+		row["rate"] = in_currency(answers, row["rate"])
+	return form
+
+
+def convert_modules(doc, factor: float) -> None:
+	for row in doc.modules:
+		row.rate = flt(flt(row.rate) * factor, 2)
+
+
+def convert_text(text: str | None, before: str, after: str, factor: float) -> str | None:
+	"""Each amount written with the `before` currency's symbol or code ("₹28,000", "INR 28,000",
+	"US$500") in `after`; numbers without one are left alone."""
+	symbol = frappe.db.get_value("Currency", before, "symbol") or before
+	# "US$", "A$": how a dollar is told from another
+	marks = {re.escape(before), ("[A-Z]{0,2}" if symbol.endswith("$") else "") + re.escape(symbol)}
+	amount = re.compile(rf"(?<!\w)(?:{'|'.join(sorted(marks))})\s*(\d+(?:,\d+)*(?:\.\d+)?)")
+	return amount.sub(lambda m: money(flt(m[1].replace(",", "")) * factor, after), text or "") or None
 
 
 def build_all(doc) -> None:
@@ -676,6 +788,7 @@ def build_all(doc) -> None:
 def module_rows(doc, names: list[str], keep: list | None = None) -> list[dict]:
 	"""Proposal module lines for these catalogue modules, priced for the lead's segment; a line
 	in `keep` (the proposal's own, maybe set by hand) is kept as it is."""
+	answers = scoping_answers(doc.scoping, doc.solution_type)
 	kept = {row.get("module_name"): row for row in keep or []}
 	found = {row.module_name: row for row in catalogue()}
 	price_list = rate_card.price_list_for(rate_card.lead_segment(doc.lead))
@@ -699,7 +812,9 @@ def module_rows(doc, names: list[str], keep: list | None = None) -> list[dict]:
 				"description": module.description,
 				"effort_days": flt(module.effort_days),
 				"item": module.item,
-				"rate": prices.get((price_list, module.item), flt(module.default_price)),
+				"rate": in_currency(
+					answers, prices.get((price_list, module.item), flt(module.default_price))
+				),
 				"rate_overridden": 0,
 			}
 		)
@@ -749,7 +864,7 @@ def pricing_values(doc) -> dict:
 	# a customisation priced by hand is a line of its own; the rest are their days at the day rate
 	items.extend(priced_customisation_line(service, row) for row in priced)
 	if days:
-		items.append(customisation_line(service, days))
+		items.append(customisation_line(service, days, answers))
 	branches = branch_line(service, answers)
 	if branches:
 		items.append(branches)
@@ -831,7 +946,7 @@ def branch_line(service: str | None, answers: dict) -> dict | None:
 	else TBO Smart Settings')."""
 	if not answers["branches"]:
 		return None
-	rate = flt(answers["branch_rate"]) or flt(setting("proposal_branch_rate"))
+	rate = flt(answers["branch_rate"]) or in_currency(answers, setting("proposal_branch_rate"))
 	if not service:
 		frappe.throw(_("Set the proposal service item in TBO Smart Settings to price the branches."))
 	if not rate:
@@ -856,11 +971,11 @@ def priced_customisation_line(service: str, row: dict) -> dict:
 	}
 
 
-def customisation_line(service: str, days: float) -> dict:
+def customisation_line(service: str, days: float, answers: dict) -> dict:
 	"""The customisation days at the day rate: `days` of the service item. When the item's UOM must
 	be a whole number (e.g. Nos) and the days aren't, ERPNext refuses the fraction, so the line is
 	one unit priced at days times the day rate, with the days in its description."""
-	rate = flt(setting("proposal_day_rate"))
+	rate = in_currency(answers, setting("proposal_day_rate"))
 	description = _("Customisation ({0} person-days)").format(format_days(days))
 	line = {"item_code": service, "qty": days, "price_list_rate": rate, "discount_percentage": 0}
 	if flt(days) != int(flt(days)) and whole_units_only(service):
@@ -869,7 +984,7 @@ def customisation_line(service: str, days: float) -> dict:
 			"qty": 1,
 			"price_list_rate": flt(rate * flt(days), 2),
 			"description": _("Customisation ({0} person-days at {1} a day)").format(
-				format_days(days), money(rate, default_currency())
+				format_days(days), money(rate, currency_of(answers))
 			),
 		}
 	return {**line, "description": description}

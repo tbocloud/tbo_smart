@@ -467,6 +467,7 @@ def create_proposal(
 	for key, name in builder.IMPLIED_MODULES.items():
 		if answers.get(key) and name not in answers["modules"]:
 			answers["modules"].append(name)
+	builder.settle_currency(answers)
 	client = client_label(lead)
 	doc = frappe.get_doc(
 		{
@@ -533,6 +534,9 @@ def change_template(doc, template: str, scoping=None) -> dict:
 			answers["modules"].append(name)
 	answers["timeline_template"] = answers["payment_terms"] = None
 	answers["timeline_days"], answers["payment_milestones"] = 0, []
+	before = builder.scoping_answers(doc.scoping, doc.solution_type)
+	factor = builder.settle_currency(answers, before)
+	builder.convert_modules(doc, factor)
 	doc.template = template
 	doc.solution_type = solution
 	doc.scoping = frappe.as_json(answers)
@@ -550,8 +554,28 @@ def change_template(doc, template: str, scoping=None) -> dict:
 		text = builder.rebuilt_body(doc, row)
 		if text is not None:
 			row.body = text or None
+	warnings = convert_written(doc, before, factor)
 	doc.save()
-	return {"warnings": price_new_proposal(doc), "kept": kept}
+	return {"warnings": warnings + price_new_proposal(doc), "kept": kept}
+
+
+def convert_written(doc, before: dict, factor: float) -> list[str]:
+	"""After the currency changed: the amounts in the sections that aren't built from the data (those
+	edited by hand and the AI's) in the new one. Returns a warning naming the changed sections."""
+	after = builder.currency_of(builder.scoping_answers(doc.scoping, doc.solution_type))
+	if builder.currency_of(before) == after:
+		return []
+	changed = []
+	for row in doc.sections:
+		if not cint(row.edited) and row.section_type not in kinds.of(doc).ai_sections:
+			continue
+		body = builder.convert_text(row.body, builder.currency_of(before), after, factor)
+		if body != (row.body or None):
+			row.body = body
+			changed.append(row.heading or _(row.section_type))
+	if not changed:
+		return []
+	return [_("Amounts converted to {0} in: {1}. Check them.").format(after, ", ".join(changed))]
 
 
 CARRIED = ("body", "edited", "image", "image_alt", "image_caption", "image_size")
@@ -715,6 +739,8 @@ def save_content(doc, data: dict) -> list[str]:
 	suggested again, and the quotation is priced again when its lines changed. Returns warnings."""
 	require_draft(doc)
 	before = follow_state(doc)
+	answers_before = builder.scoping_answers(doc.scoping, doc.solution_type)
+	factor = 1.0
 	if "title" in data:
 		doc.title = clean(data.get("title"), MAX_HEADING)
 		if not doc.title:
@@ -730,7 +756,11 @@ def save_content(doc, data: dict) -> list[str]:
 	if "requirements" in data:
 		doc.requirements = clean(data.get("requirements"), MAX_BODY) or None
 	if "scoping" in data:
-		doc.scoping = frappe.as_json(builder.scoping_answers(data.get("scoping"), doc.solution_type))
+		answers = builder.scoping_answers(data.get("scoping"), doc.solution_type)
+		factor = builder.settle_currency(answers, answers_before)
+		doc.scoping = frappe.as_json(answers)
+		if "modules" not in data:
+			builder.convert_modules(doc, factor)
 	if "modules" in data:
 		if not isinstance(data["modules"], list) or len(data["modules"]) > builder.MAX_MODULES:
 			frappe.throw(_("modules must be a list of at most {0}.").format(builder.MAX_MODULES))
@@ -758,10 +788,14 @@ def save_content(doc, data: dict) -> list[str]:
 	if "modules" in data or "scoping" in data:
 		# after the sections too: the hub sends its copy of them with the modules
 		follow_data(doc, before)
+	warnings = convert_written(doc, answers_before, factor)
 	doc.save()
-	if before["pricing"] != pricing_signature(doc) and kinds.of(doc).priced and doc.modules:
-		return price_new_proposal(doc)
-	return []
+	if before["pricing"] != pricing_signature(doc) and kinds.of(doc).priced:
+		if doc.modules:
+			warnings += price_new_proposal(doc)
+		elif doc.quotation and factor != 1:
+			convert_quotation(doc, factor)
+	return warnings
 
 
 def follow_state(doc) -> dict:
@@ -775,8 +809,8 @@ def follow_state(doc) -> dict:
 
 
 def pricing_signature(doc) -> tuple:
-	"""The module lines, the price basis and its prices, customisation prices and days, and the
-	branches the quotation is priced from."""
+	"""The module lines, the price basis and its prices, customisation prices and days, the
+	branches and the currency the quotation is priced from."""
 	answers = builder.scoping_answers(doc.scoping, doc.solution_type)
 	return (
 		tuple((row.module_name, row.item, flt(row.rate)) for row in doc.modules),
@@ -784,6 +818,7 @@ def pricing_signature(doc) -> tuple:
 		sum(flt(row["days"]) for row in answers["customisations"] if not row["price"]),
 		(answers["branches"], flt(answers["branch_rate"])),
 		(answers["price_basis"], tuple(sorted(answers["app_prices"].items())), answers["custom_price"]),
+		(builder.currency_of(answers), answers["exchange_rate"] or 1.0),
 	)
 
 
@@ -936,6 +971,25 @@ def price_from_modules(doc) -> None:
 	save_pricing(doc, builder.pricing_values(doc))
 
 
+def convert_quotation(doc, factor: float) -> None:
+	"""A quotation priced by hand (the proposal has no modules) at the same prices in the
+	proposal's new currency."""
+	from tbo_smart.api.finance.quotation import serialize_quotation
+
+	current = serialize_quotation(frappe.get_doc("Quotation", doc.quotation))
+	kept = ("taxes_and_charges", "additional_discount_percentage", "commission", "terms")
+	save_pricing(
+		doc,
+		{
+			**{field: current[field] for field in kept},
+			"items": [
+				{**row, "price_list_rate": flt(row["price_list_rate"] * factor, 2)}
+				for row in current["items"]
+			],
+		},
+	)
+
+
 def commercial_defaults(doc) -> dict:
 	"""The company's default taxes (GST), the terms, the payment terms template and the validity
 	set in TBO Smart Settings; a proposal's quotation is valid as long as the proposal is."""
@@ -961,6 +1015,7 @@ def save_pricing(doc, values: dict) -> None:
 		# a final price's new ERPNext Quotation (a quotation document's, or a proposal's while the
 		# proposal is the quotation) starts with the commercial defaults; given values win
 		values = {**commercial_defaults(doc), **values}
+	values = {**values, **builder.currency_values(doc)}
 	if quotation and frappe.db.get_value("Quotation", quotation, "docstatus") != 0:
 		quotation = q.create_revision(frappe.get_doc("Quotation", quotation)).name
 	saved = lead_quotation.save_quotation(doc.lead, values, quotation)
@@ -1937,9 +1992,7 @@ def add_payment_amounts(parts: list[dict], pricing: dict | None) -> None:
 	found["header"] = [*found["header"][:2], _("Amount")]
 	for cells in found["rows"]:
 		share = flt(str(cells[1] if len(cells) > 1 else 0).replace("%", ""))
-		cells[2:] = [
-			frappe.utils.fmt_money(pricing["grand_total_value"] * share / 100, currency=pricing["currency"])
-		]
+		cells[2:] = [builder.money(pricing["grand_total_value"] * share / 100, pricing["currency"])]
 	found["numeric"] = True
 
 
@@ -2138,7 +2191,7 @@ def investment_breakdown(pricing: dict, consolidated: bool) -> list[dict] | None
 		parts.append({"label": _("Taxes"), "value": taxes, "tone": "tax"})
 	for part in parts:
 		value = part.pop("value")
-		part["amount"] = frappe.utils.fmt_money(value, currency=pricing["currency"])
+		part["amount"] = builder.money(value, pricing["currency"])
 		part["width"] = round(value / whole * 100, 2)
 		part["share"] = f"{round(value / whole * 100):g}%"
 	return parts
@@ -2216,7 +2269,7 @@ def pricing_table(quotation: str) -> dict | None:
 	doc = frappe.get_doc("Quotation", quotation)
 
 	def money(value):
-		return frappe.utils.fmt_money(value, currency=doc.currency)
+		return builder.money(value, doc.currency)
 
 	return {
 		"lines": [pricing_line(row, money, setting("proposal_service_item")) for row in doc.items],

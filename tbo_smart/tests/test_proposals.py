@@ -1778,6 +1778,68 @@ class TestLiveFeedback(ProposalTestCase):
 		reset = hub.regenerate_section(saved["name"], index, 1, acting_user=BDE)
 		self.assertNotEqual(self.bodies(reset["proposal"])["Terms & Conditions"], "Our own terms.")
 
+	def test_a_foreign_currency_converts_the_prices_and_prices_the_quotation(self):
+		company_currency = builder.default_currency()
+		frappe.set_user("Administrator")
+		self.addCleanup(
+			frappe.db.set_value,
+			"Currency",
+			"USD",
+			"enabled",
+			frappe.db.get_value("Currency", "USD", "enabled"),
+		)
+		frappe.db.set_value("Currency", "USD", "enabled", 1)
+		frappe.set_user(HUB)
+		self.assertIn("USD", [row["name"] for row in hub.get_proposal_options(BDE)["currencies"]])
+		sections = self.proposal["sections"]
+		terms = next(row for row in sections if row["section_type"] == "Terms & Conditions")
+		terms["body"] = f"Travel is {company_currency} 8,000 a visit, within 30 days."
+		scoping = {**self.proposal["scoping"], "currency": "USD", "exchange_rate": 1}
+		with patch("erpnext.setup.utils.get_exchange_rate", return_value=80):
+			self.assertEqual(hub.get_exchange_rate("USD", BDE)["exchange_rate"], 80)
+			saved = self.save({"scoping": scoping, "sections": sections})
+		# the rate is the ERP site's own, not the one sent
+		self.assertEqual(saved["scoping"]["exchange_rate"], 80)
+		self.assertEqual((saved["quotation"]["currency"], saved["quotation"]["net_total"]), ("USD", 1250))
+		quotation = frappe.get_doc("Quotation", saved["quotation"]["name"])
+		self.assertEqual((quotation.conversion_rate, quotation.base_net_total), (80, 100000))
+		# an amount written by hand is converted, a number that isn't money stays, and it says so
+		self.assertIn("100.00 a visit, within 30 days.", self.bodies(saved)["Terms & Conditions"])
+		self.assertTrue(any("USD" in warning for warning in saved["warnings"]))
+		html = p.render_html(frappe.get_doc(p.DOCTYPE, saved["name"]), preview=True)
+		self.assertIn(builder.money(1250, "USD"), html)
+		# the pricing dialog's catalogue is in it too
+		self.assertEqual(hub.get_pricing_form(saved["name"], BDE)["currency"], "USD")
+
+		# the rate stays as it was agreed, and a price typed is in the proposal's currency
+		custom = {**saved["scoping"], "price_basis": "Custom", "custom_price": 1500}
+		with patch("erpnext.setup.utils.get_exchange_rate", return_value=90):
+			again = self.save({"scoping": custom, "modules": saved["modules"]})
+		self.assertEqual(again["scoping"]["exchange_rate"], 80)
+		self.assertEqual(again["quotation"]["net_total"], 1500)
+
+		# back to the company's own
+		home = self.save({"scoping": {**scoping, "currency": company_currency}, "modules": saved["modules"]})
+		self.assertEqual(
+			(home["quotation"]["currency"], home["quotation"]["net_total"]), (company_currency, 100000)
+		)
+
+	def test_a_currency_without_a_rate_is_refused(self):
+		frappe.set_user("Administrator")
+		self.addCleanup(
+			frappe.db.set_value,
+			"Currency",
+			"USD",
+			"enabled",
+			frappe.db.get_value("Currency", "USD", "enabled"),
+		)
+		frappe.db.set_value("Currency", "USD", "enabled", 1)
+		frappe.set_user(HUB)
+		with patch("erpnext.setup.utils.get_exchange_rate", return_value=0):
+			with self.assertRaisesRegex(frappe.ValidationError, "exchange rate"):
+				self.save({"scoping": {**self.proposal["scoping"], "currency": "USD"}})
+		self.assertRaises(frappe.ValidationError, hub.get_exchange_rate, "Not a currency", BDE)
+
 	def test_a_timeline_picked_by_hand_stays(self):
 		scoping = {**self.proposal["scoping"], "timeline_template": "90 days"}
 		self.assertEqual(self.save({"scoping": scoping})["scoping"]["timeline_template"], "90 days")

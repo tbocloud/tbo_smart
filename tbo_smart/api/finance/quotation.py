@@ -222,6 +222,10 @@ def apply_values(doc, values: frappe._dict) -> None:
 	"""Only the essentials; everything else on the quotation is left as it is."""
 	if values.get("company") and doc.is_new():
 		doc.company = values.company
+	if values.get("currency"):
+		doc.currency = values.currency
+		# blank: ERPNext looks the rate up
+		doc.conversion_rate = flt(values.get("conversion_rate"))
 	template = values.get("taxes_and_charges") or None
 	# also when the template is the same but has no rows: ERPNext fills a missing template's name
 	# from the lead's defaults without its rows (Accounts Settings' "add taxes from template" off),

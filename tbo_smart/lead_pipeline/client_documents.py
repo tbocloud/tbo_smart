@@ -363,7 +363,7 @@ def make_quotation(doc, source) -> list[str]:
 		saved = lead_quotation.save_quotation(doc.lead, values, draft.name)
 	else:
 		try:
-			values = {**defaults, **builder.pricing_values(doc)}
+			values = {**defaults, **builder.pricing_values(doc), **builder.currency_values(doc)}
 		except frappe.ValidationError as e:
 			frappe.clear_last_message()
 			return [_("Not priced yet: {0}").format(str(e))]

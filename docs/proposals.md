@@ -1,4 +1,4 @@
-# Proposals to a lead (living spec, v2.7)
+# Proposals to a lead (living spec, v2.8)
 
 **Status:** built 2026-10-19 (Phases 3 and 4 of the sales flow the owner approved on 2026-10-16;
 the Universal IT Proposal the owner set on 2026-10-19). Presales starts a proposal in the TBO
@@ -350,6 +350,30 @@ give the proposal service item ERPNext's **Day** UOM (*Must be Whole Number* off
 a quotation revision first. The page shows the lines itemised, or one project price
 (consolidated) with what it includes; taxes and the total always.
 
+### 4.1a The currency
+
+The owner's request of 2026-12-26: a proposal to a client abroad is priced in their currency.
+
+- **Which:** `scoping.currency`, any currency enabled in ERPNext; blank is the sales company's.
+  Every price on the proposal (typed prices, module rates, the price per branch) is in it. List
+  prices, the day rate, the branch rate and the AMC plans' amounts are kept in the company currency
+  and converted (`in_currency`).
+- **The rate** (`scoping.exchange_rate`, the company currency one unit is worth) is taken when the
+  currency is picked, from ERPNext's Currency Exchange, else its rate service, and then **stays on
+  the proposal** and its revisions, so a price doesn't move between saves. A rate sent by a caller
+  is ignored. Without a rate the change is refused, saying to add a Currency Exchange.
+- **The quotation** gets that currency and conversion rate (`currency_values`), so the client's
+  page, the PDF, the amount in words, the payment amounts, the Sales Order and the invoice follow,
+  while reports keep adding up company-currency (base) amounts.
+- **Changing it on a draft** converts what the proposal has: module rates (`convert_modules`), a
+  quotation priced by hand (`convert_quotation`), and amounts written with the old symbol or code in
+  sections edited by hand or by the AI (`convert_written`, with a warning naming them); the other
+  sections are built again. The caller sends typed scoping prices already converted.
+- **Tax isn't changed:** the quotation keeps its tax template. Whether an export is zero-rated is
+  the salesperson's or accounts' choice, in the pricing dialog.
+- Currencies other than rupees are grouped in thousands (`builder.money`) on a site that groups in
+  lakhs.
+
 ### 4.2 The AI (token-light)
 
 Small calls only, each logged in the TBO AI Usage Log against the proposal (or the lead) and
@@ -691,6 +715,7 @@ change the final words before sending; nothing is filled in here. Blank: the sta
 
 ## Changelog
 
+- **v2.8 (2026-12-26):** a proposal in another currency (§4.1a).
 - **v2.7 (2026-11-18):** the ERPNext + mobile layout from the owner's model proposal (§3.2) and
   its patch (§3.6); **Change template** on a draft (§4.5); additional branches priced per branch (`branches`, `branch_rate`, the Branch
   rate setting, §4.1); a customisation priced by hand is its own quotation line; the options carry
