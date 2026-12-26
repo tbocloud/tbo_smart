@@ -143,7 +143,10 @@ after_install = "tbo_smart.install.after_install"
 # 	"ToDo": "custom_app.overrides.CustomToDo"
 # }
 
-override_doctype_class = {"Report": "tbo_smart.overrides.report.TBOReport"}
+override_doctype_class = {
+	"Report": "tbo_smart.overrides.report.TBOReport",
+	"Quotation": "tbo_smart.overrides.quotation.TBOQuotation",
+}
 
 # Document Events
 # ---------------

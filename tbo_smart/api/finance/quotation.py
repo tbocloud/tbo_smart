@@ -227,10 +227,17 @@ def apply_values(doc, values: frappe._dict) -> None:
 		# blank: ERPNext looks the rate up
 		doc.conversion_rate = flt(values.get("conversion_rate"))
 	template = values.get("taxes_and_charges") or None
+	# "No tax" picked on a proposal: ERPNext doesn't add any (overrides/quotation.py)
+	doc.flags.no_tax = bool(values.get("no_tax"))
 	# also when the template is the same but has no rows: ERPNext fills a missing template's name
 	# from the lead's defaults without its rows (Accounts Settings' "add taxes from template" off),
 	# so a quotation saved with no tax kept the name and never got its GST
-	if template != doc.get("taxes_and_charges") or doc.is_new() or (template and not doc.get("taxes")):
+	if (
+		template != doc.get("taxes_and_charges")
+		or doc.is_new()
+		or doc.flags.no_tax
+		or (template and not doc.get("taxes"))
+	):
 		doc.taxes_and_charges = template
 		doc.set("taxes", [])
 		if template:
@@ -283,23 +290,29 @@ def item_names(codes: list[str]) -> dict[str, str]:
 def get_tax_rates(templates: list[str]) -> dict[str, float]:
 	"""{template: total % of its "On Net Total" rows}, for the dialog's live tax estimate; the
 	saved quotation's own taxes are the real figure."""
+	return {name: sum(row["rate"] for row in rows) for name, rows in get_tax_rows(templates).items()}
+
+
+def get_tax_rows(templates: list[str]) -> dict[str, list[dict]]:
+	"""{template: its "On Net Total" rows as [{label, rate}]}."""
 	if not templates:
 		return {}
 	Tax = frappe.qb.DocType("Sales Taxes and Charges")
 	rows = (
 		frappe.qb.from_(Tax)
-		.select(Tax.parent, Tax.rate)
+		.select(Tax.parent, Tax.description, Tax.rate)
 		.where(
 			(Tax.parenttype == TAX_TEMPLATE)
 			& Tax.parent.isin(templates)
 			& (Tax.charge_type == "On Net Total")
 			& (Tax.included_in_print_rate == 0)
 		)
+		.orderby(Tax.idx)
 	).run(as_dict=True)
-	rates: dict[str, float] = {}
+	found: dict[str, list[dict]] = {}
 	for row in rows:
-		rates[row.parent] = flt(rates.get(row.parent)) + flt(row.rate)
-	return rates
+		found.setdefault(row.parent, []).append({"label": row.description, "rate": flt(row.rate)})
+	return found
 
 
 def get_tax_templates(company: str | None) -> list[str]:
@@ -323,7 +336,8 @@ def serialize_quotation(doc) -> dict:
 			"label": doc.customer_name or doc.party_name,
 		},
 		"valid_till": doc.valid_till,
-		"taxes_and_charges": doc.get("taxes_and_charges"),
+		# "": no tax. ERPNext can leave a template's name on a quotation that charges none
+		"taxes_and_charges": doc.get("taxes_and_charges") if doc.get("taxes") else "",
 		"additional_discount_percentage": flt(doc.additional_discount_percentage),
 		"commission": flt(doc.get(COMMISSION_FIELD)),
 		"terms": doc.get("terms"),

@@ -1,4 +1,4 @@
-# Proposals to a lead (living spec, v2.8)
+# Proposals to a lead (living spec, v2.9)
 
 **Status:** built 2026-10-19 (Phases 3 and 4 of the sales flow the owner approved on 2026-10-16;
 the Universal IT Proposal the owner set on 2026-10-19). Presales starts a proposal in the TBO
@@ -369,10 +369,28 @@ The owner's request of 2026-12-26: a proposal to a client abroad is priced in th
   quotation priced by hand (`convert_quotation`), and amounts written with the old symbol or code in
   sections edited by hand or by the AI (`convert_written`, with a warning naming them); the other
   sections are built again. The caller sends typed scoping prices already converted.
-- **Tax isn't changed:** the quotation keeps its tax template. Whether an export is zero-rated is
-  the salesperson's or accounts' choice, in the pricing dialog.
+- **Tax isn't changed** with it: whether an export is taxed is the salesperson's or accounts'
+  choice (§4.1b).
 - Currencies other than rupees are grouped in thousands (`builder.money`) on a site that groups in
   lakhs.
+
+### 4.1b The tax
+
+The owner's request of 2026-12-26: a client abroad (Saudi Arabia) isn't charged GST.
+
+- **The choice** is the quotation's tax template, or no tax: `taxes_and_charges` in `save_proposal`,
+  `create_proposal` and `save_pricing`, where `""` is no tax and none sent leaves it alone (a new
+  final price starts with the company's default, §4.1). It isn't kept on the scoping, so the
+  quotation is the only record of it. A change of tax alone keeps the quotation's lines
+  (`convert_quotation`); a quotation already sent is revised first.
+- **No tax stays no tax** (`overrides/quotation.py`). ERPNext fills a quotation that has no tax rows
+  on every save, the submit when it is sent included: the template from the lead's Tax Rule, and rows
+  from the items' tax templates (Accounts Settings, on by default). `TBOQuotation` leaves a
+  proposal's quotation as it is, and other quotations go as ERPNext has them.
+- A quotation that names a template but has no tax rows charges none, so it reads as no tax
+  (`serialize_quotation`, `pricing_values`).
+- While the proposal isn't the quotation (`client-documents.md` §1.1), the quotation document made
+  after it still starts with the company's default tax when the proposal had none.
 
 ### 4.2 The AI (token-light)
 
@@ -715,6 +733,7 @@ change the final words before sending; nothing is filled in here. Blank: the sta
 
 ## Changelog
 
+- **v2.9 (2026-12-26):** the tax, or none, picked on the proposal (§4.1b).
 - **v2.8 (2026-12-26):** a proposal in another currency (§4.1a).
 - **v2.7 (2026-11-18):** the ERPNext + mobile layout from the owner's model proposal (§3.2) and
   its patch (§3.6); **Change template** on a draft (§4.5); additional branches priced per branch (`branches`, `branch_rate`, the Branch
