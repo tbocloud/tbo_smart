@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.55
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.56
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -1534,6 +1534,12 @@ record and can be created from its list where the user has create permission.
 - **`get_hr_file(file_url)`** (GET): the file itself (a download, not JSON), when the user may
   read it on the desk and it belongs to a record the hub reaches (or to none).
 
+- **An Interview's own fields** (`tbo_smart/interviews.py`, added on migrate where HRMS is
+  installed): `tbo_interview_mode` (Online or Offline, required on a new one),
+  `tbo_meeting_link` (a URL, required when online) and `tbo_interview_place` (required when
+  offline). They come in `get_hr_doc` like any field; the conditions are the form's, which the
+  desk and the hub apply.
+
 ### 2.40 Microsoft 365 accounts (`tbo_smart.api.microsoft365`)
 
 The hub's employee page creates an employee's Microsoft 365 account with Business Basic, as the
@@ -1640,6 +1646,8 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 ## Changelog
 
+- **v1.56 (2026-12-27):** an Interview says whether it is online or offline (§2.39): fields
+  `tbo_interview_mode`, `tbo_meeting_link` and `tbo_interview_place`.
 - **v1.55 (2026-12-26):** Microsoft 365 accounts from the hub's employee page (§2.40
   `tbo_smart.api.microsoft365`): read an employee's account, create it with Business Basic, refresh
   its status.

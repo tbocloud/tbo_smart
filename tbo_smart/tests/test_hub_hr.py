@@ -420,6 +420,12 @@ class TestHubHr(FrappeTestCase):
 			hr.get_hr_list("Salary Structure", acting_user=HR_USER)
 		self.assertTrue(hr.get_hr_doc("Payroll Entry", acting_user=HR_MANAGER)["doc"]["__islocal"])
 
+	def test_an_interview_asks_whether_it_is_online_or_offline(self):
+		fields = page_fields(hr.get_hr_doc("Interview", acting_user=HR_MANAGER))
+		self.assertEqual(fields["tbo_interview_mode"]["options"].split("\n"), ["", "Online", "Offline"])
+		self.assertIn("Online", fields["tbo_meeting_link"]["mandatory_depends_on"])
+		self.assertIn("Offline", fields["tbo_interview_place"]["mandatory_depends_on"])
+
 	def test_only_the_desk_buttons_listed_can_be_pressed(self):
 		leave = frappe.get_all("Leave Application", {"employee": self.worker}, pluck="name")[0]
 		with self.assertRaises(frappe.PermissionError):

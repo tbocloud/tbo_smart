@@ -325,6 +325,7 @@ after_migrate = [
 	"tbo_smart.sales.call_batches.setup.after_migrate",
 	"tbo_smart.telephony.setup.setup_telephony",
 	"tbo_smart.microsoft365.setup_microsoft365",
+	"tbo_smart.interviews.setup_interviews",
 	# also a patch, but a site moved here on v15 has it marked done before v16 needs it
 	"tbo_smart.patches.v1.copy_sources_to_utm.execute",
 ]
