@@ -252,6 +252,8 @@ def get_proposal_options(acting_user: str | None = None) -> dict:
 			"catalogue": builder.catalogue(),
 			# what the start page shows its module prices in
 			"currency": builder.default_currency(),
+			# what a proposal can be priced in (its scoping's `currency`)
+			"currencies": builder.currencies(),
 			"branch_rate": flt(p.setting("proposal_branch_rate")),
 			"images": [
 				{
@@ -287,6 +289,15 @@ def document_type_payload(spec) -> dict:
 		"dated": spec.dated,
 		"questionnaire": spec.questionnaire,
 	}
+
+
+@frappe.whitelist()
+def get_exchange_rate(currency: str, acting_user: str | None = None) -> dict:
+	"""{currency, exchange_rate}: the company currency one unit of it is worth today, for the hub to
+	show the prices in it before they are saved. Refused when ERPNext has no rate."""
+	with acting_as(acting_user):
+		p.require_proposals()
+		return {"currency": currency, "exchange_rate": builder.exchange_rate(currency)}
 
 
 @frappe.whitelist()
@@ -839,10 +850,13 @@ def upload_library_image(
 @frappe.whitelist()
 def get_pricing_form(name: str, acting_user: str | None = None) -> dict:
 	"""The quotation builder for the pricing block (lead_quotation.get_quotation_form): the
-	catalogue priced for the lead's segment, its band, and the current quotation's values."""
+	catalogue priced for the lead's segment in the proposal's currency, its band, and the current
+	quotation's values."""
 	with acting_as(acting_user):
 		doc = get_doc(name)
-		return lead_quotation.get_quotation_form(doc.lead, doc.quotation or None)
+		return builder.form_in_currency(
+			doc, lead_quotation.get_quotation_form(doc.lead, doc.quotation or None)
+		)
 
 
 @frappe.whitelist(methods=["POST"])

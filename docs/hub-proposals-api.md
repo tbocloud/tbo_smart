@@ -1,4 +1,4 @@
-# Hub proposals API (`tbo_smart.api.hub_proposals`), v3.3
+# Hub proposals API (`tbo_smart.api.hub_proposals`), v3.4
 
 **Status:** built 2026-10-19. The TBO Support hub's proposal builder (tbocloud/helpdesk
 `docs/proposals.md`) calls these. What proposals are and do: `proposals.md`; the documents after
@@ -55,6 +55,7 @@ otherwise) and count against the day's limit (417 "Today's AI proposal runs are 
 | `share_proposal` | POST | `name`, `acting_user` | `{proposal, url}`: a draft goes out as Send does but without an email (refused with the reasons while anything blocks it); a sent one just gives its link |
 | `upload_proposal_image` | POST | `name`, `filename`, `content` (base64), `acting_user` | `{file, url}`: put `file` in a section's `image`, then `save_proposal` |
 | `use_library_image` | POST | `name`, `image` (a TBO Proposal Image), `acting_user` | `{file, url, alt}` |
+| `get_exchange_rate` | GET | `currency`, `acting_user` | `{currency, exchange_rate}`: today's, to show prices before a save; 417 when ERPNext has no rate |
 | `get_pricing_form` | GET | `name`, `acting_user` | the quotation builder (`lead_quotation.get_quotation_form`) |
 | `save_pricing` | POST | `name`, `values` (JSON, `lead_quotation.save_quotation`'s values), `acting_user` | `Proposal` |
 | `request_approval` | POST | `name`, `reason`, `acting_user` | `Proposal` |
@@ -85,7 +86,8 @@ Options = {enabled: true, ai, can_edit_templates, email_subject (true: `send_pro
   hosting: ["Frappe Cloud", "On-premise", "Client's cloud", "TBO hosting"],
   profile_required: ["industry", "pain_points"],
   timelines: [{title, days}], payment_terms: [titles], amc_plans: [titles],
-  catalogue: [Module], currency (the default company's, for the start page's module prices),
+  catalogue: [Module], currency (the sales company's, for the start page's module prices),
+  currencies: [{name, symbol}] (enabled in ERPNext: what a proposal can be priced in),
   branch_rate (TBO Smart Settings' Branch rate; 0: not set), images: [{name, title, alt_text, sections, solution_types, url}],
   letter_heads: [{name, is_default}], default_letter_head, proposal_letter_head,
   document_types: [DocumentType] (the switched-on ones, in the chain's order),
@@ -137,7 +139,9 @@ Scoping = {modules: [names], customisation, customisations: [{item, days, detail
   web_app, integrations, data_migration, users and companies (each a number, 0: not said, or
   "Unlimited"), branches (additional branches, 0-1000), branch_rate (a price per branch; null: the
   Branch rate setting), hosting, amc, timeline_weeks, source_code,
-  architecture ("Simple" / "Detailed"), timeline_template, payment_terms, amc_plan}
+  architecture ("Simple" / "Detailed"), timeline_template, payment_terms, amc_plan,
+  currency (null: the company's; every price in the scoping and the modules is in it),
+  exchange_rate (the company currency one unit is worth; set here, one sent is ignored)}
 
 ChatLine = {role: "presales" | "assistant", text, at?}
 
@@ -246,6 +250,10 @@ text}`, 60 an hour), `download_pdf(token, preview?)` and
 user with `acting_user`.
 
 ## Changelog
+
+- **v3.4 (2026-12-26):** a proposal in another currency (`proposals.md` §4.1a): the scoping's
+  `currency` and `exchange_rate`, the options' `currencies`, `get_exchange_rate`. A caller that
+  changes `currency` sends its prices already in the new one.
 
 - **v3.3 (2026-11-28):** `mark_accepted`: the client accepted the proposal outside its page (by
   email, on a call, a signed copy) and a person records it with how (`client-documents.md` §9.1).
