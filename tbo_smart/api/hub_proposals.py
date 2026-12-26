@@ -13,8 +13,10 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt
 
 from tbo_smart.api import lead_quotation
+from tbo_smart.api.finance.quotation import TAX_TEMPLATE, get_tax_rows, get_tax_templates
 from tbo_smart.api.hub_leads import acting_as
 from tbo_smart.api.quotation_adjustment import request_adjustment
+from tbo_smart.finance import get_default_company
 from tbo_smart.lead_pipeline import brd, presets, rate_card, strategy_project
 from tbo_smart.lead_pipeline import client_documents as documents
 from tbo_smart.lead_pipeline import document_steps as steps
@@ -255,6 +257,8 @@ def get_proposal_options(acting_user: str | None = None) -> dict:
 			# what a proposal can be priced in (its scoping's `currency`)
 			"currencies": builder.currencies(),
 			"branch_rate": flt(p.setting("proposal_branch_rate")),
+			"day_rate": flt(p.setting("proposal_day_rate")),
+			**tax_choices(),
 			"images": [
 				{
 					"name": row.name,
@@ -272,6 +276,23 @@ def get_proposal_options(acting_user: str | None = None) -> dict:
 			"document_types": [document_type_payload(spec) for spec in documents.enabled_types()],
 			"proposal_is_quotation": kinds.proposal_is_quotation(),
 		}
+
+
+def tax_choices() -> dict:
+	"""{tax_templates: [{name, rows: [{label, rate}]}], default_tax}: what a proposal's price can be
+	taxed with, and what a new one starts with ("": no tax)."""
+	company = get_default_company()
+	templates = get_tax_templates(company) if frappe.has_permission(TAX_TEMPLATE) else []
+	rows = get_tax_rows(templates)
+	default = (
+		lead_quotation.new_quotation_defaults(company)["taxes_and_charges"]
+		if kinds.proposal_is_quotation()
+		else None
+	)
+	return {
+		"tax_templates": [{"name": name, "rows": rows.get(name, [])} for name in templates],
+		"default_tax": default or "",
+	}
 
 
 def document_type_payload(spec) -> dict:
@@ -317,11 +338,13 @@ def create_proposal(
 	requirements: str | None = None,
 	client_profile: dict | str | None = None,
 	chat: list | str | None = None,
+	taxes_and_charges: str | None = None,
 	acting_user: str | None = None,
 ) -> dict:
 	"""A complete draft from the template and the scoping answers (and the requirements text it
-	came from, kept on the proposal), the narrative written by the AI when `ai_draft`. Returns
-	{proposal, warnings}."""
+	came from, kept on the proposal), the narrative written by the AI when `ai_draft`, priced with
+	the tax template `taxes_and_charges` ("": no tax; none: the default). Returns {proposal,
+	warnings}."""
 	with acting_as(acting_user):
 		p.require_proposals()
 		frappe.has_permission("Lead", "write", lead, throw=True)
@@ -338,6 +361,7 @@ def create_proposal(
 			requirements,
 			parse(client_profile) if client_profile else None,
 			parse(chat, list) if chat else None,
+			taxes_and_charges,
 		)
 		# made after all: the step is no longer skipped or not used
 		steps.clear(lead, kinds.PROPOSAL)
@@ -625,8 +649,8 @@ def get_proposal(name: str, acting_user: str | None = None) -> dict:
 @frappe.whitelist(methods=["POST"])
 def save_proposal(name: str, data: dict | str, acting_user: str | None = None) -> dict:
 	"""A draft's `title`, `letter_head` (blank: the default), `pricing_mode`, `valid_till`,
-	`start_date` (an agreement's), `scoping`, `modules` and `sections` (each key optional; `theme`
-	is ignored: there is one)."""
+	`start_date` (an agreement's), `scoping`, `modules`, `sections` and `taxes_and_charges` (the
+	price's tax template, "" for no tax); each key optional, and `theme` is ignored: there is one."""
 	with acting_as(acting_user):
 		doc = get_doc(name, "write")
 		warnings = p.save_content(doc, parse(data))

@@ -33,6 +33,7 @@ from tbo_smart.test_utils import (
 	disable_smart_leads,
 	enable_proposals,
 	hours_from_now,
+	make_gst_template,
 	make_hub_proposal,
 	make_image_bytes,
 	make_lead,
@@ -55,6 +56,7 @@ from tbo_smart.test_utils import (
 	restore_template,
 	save_lead_quotation,
 	send_hub_proposal,
+	set_item_tax,
 	set_leaf_customer_group,
 	set_old_erp_mobile_template,
 	set_proposal_values,
@@ -1839,6 +1841,50 @@ class TestLiveFeedback(ProposalTestCase):
 			with self.assertRaisesRegex(frappe.ValidationError, "exchange rate"):
 				self.save({"scoping": {**self.proposal["scoping"], "currency": "USD"}})
 		self.assertRaises(frappe.ValidationError, hub.get_exchange_rate, "Not a currency", BDE)
+
+	def test_the_tax_is_picked_on_the_proposal_and_no_tax_stays(self):
+		frappe.set_user("Administrator")
+		gst = make_gst_template(18)
+		# what ERPNext would tax a quotation without taxes by
+		set_item_tax(SERVICE, 18)
+		self.addCleanup(set_item_tax, SERVICE, 0)
+		frappe.set_user(HUB)
+		templates = {row["name"]: row["rows"] for row in hub.get_proposal_options(BDE)["tax_templates"]}
+		self.assertEqual(templates[gst], [{"label": "GST 18%", "rate": 18}])
+
+		taxed = self.save({"taxes_and_charges": gst})["quotation"]
+		self.assertEqual((taxed["taxes_and_charges"], taxed["grand_total"]), (gst, 118000))
+		free = self.save({"taxes_and_charges": ""})
+		quotation = free["quotation"]
+		self.assertEqual(
+			(quotation["taxes_and_charges"], quotation["taxes"], quotation["grand_total"]), ("", [], 100000)
+		)
+		# the lines were kept, not priced again
+		self.assertEqual(quotation["name"], taxed["name"])
+		self.assertEqual(hub.get_pricing_form(free["name"], BDE)["taxes_and_charges"], "")
+
+		# still none when it is priced again, revised and submitted
+		modules = free["modules"]
+		modules[0].update(rate=150000, rate_overridden=1)
+		again = self.save({"modules": modules})["quotation"]
+		self.assertEqual((again["taxes"], again["grand_total"]), ([], 150000))
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc("Quotation", again["name"])
+		doc.submit()
+		self.assertEqual((doc.taxes, doc.grand_total), ([], 150000))
+		self.assertEqual(q.create_revision(doc).grand_total, 150000)
+
+	def test_a_proposal_made_with_no_tax_or_a_tax(self):
+		frappe.set_user("Administrator")
+		gst = make_gst_template(18)
+		set_item_tax(SERVICE, 18)
+		self.addCleanup(set_item_tax, SERVICE, 0)
+		frappe.set_user(HUB)
+		for tax, total in (("", 100000), (gst, 118000)):
+			with self.subTest(tax=tax):
+				made = make_hub_proposal(self.lead, BDE, TEMPLATE, 0, {"modules": ["Accounts"]}, tax=tax)
+				self.assertEqual(made["quotation"]["taxes_and_charges"], tax)
+				self.assertEqual(made["quotation"]["grand_total"], total)
 
 	def test_a_timeline_picked_by_hand_stays(self):
 		scoping = {**self.proposal["scoping"], "timeline_template": "90 days"}

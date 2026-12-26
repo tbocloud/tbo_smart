@@ -880,7 +880,12 @@ def pricing_values(doc) -> dict:
 		)
 		values.update(
 			{
-				"taxes_and_charges": current.taxes_and_charges,
+				# "": it charges no tax, and still doesn't when priced again
+				"taxes_and_charges": current.taxes_and_charges
+				if frappe.db.exists(
+					"Sales Taxes and Charges", {"parenttype": "Quotation", "parent": doc.quotation}
+				)
+				else "",
 				"additional_discount_percentage": current.additional_discount_percentage,
 				"valid_till": current.valid_till
 				if current.valid_till and getdate(current.valid_till) >= getdate(today())

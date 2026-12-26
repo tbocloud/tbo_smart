@@ -445,11 +445,13 @@ def create_proposal(
 	requirements: str | None = None,
 	client_profile: dict | None = None,
 	chat: list | None = None,
+	tax: str | None = None,
 ) -> tuple:
 	"""A complete draft for the lead, as the session user: the template's sections (on or off),
 	the scoping answers, its modules priced for the lead's segment, every data section built from
-	the libraries, fitting library images, the pricing from the modules, and with `ai_draft` the
-	narrative sections written by the AI in one call. Returns (proposal, warnings)."""
+	the libraries, fitting library images, the pricing from the modules (`tax` as in
+	price_from_modules), and with `ai_draft` the narrative sections written by the AI in one call.
+	Returns (proposal, warnings)."""
 	from tbo_smart.lead_pipeline.proposal_profile import clean_profile, require_profile
 
 	template = template or default_template(lead)
@@ -495,7 +497,7 @@ def create_proposal(
 	# after the insert: the images are attached to it and the AI usage log names it
 	builder.pick_images(doc)
 	doc.save()
-	warnings = price_new_proposal(doc)
+	warnings = price_new_proposal(doc, tax)
 	if ai_draft:
 		try:
 			warnings += builder.write_sections(doc)
@@ -627,13 +629,13 @@ def client_label(lead: str) -> str:
 	return label.company_name or label.lead_name
 
 
-def price_new_proposal(doc) -> list[str]:
+def price_new_proposal(doc, tax: str | None = None) -> list[str]:
 	"""The modules priced into the lead's quotation, when there are any; what stops it is a
 	warning, not an error (the proposal is made either way)."""
 	if not doc.modules and not builder.scoping_answers(doc.scoping, doc.solution_type)["customisations"]:
 		return []
 	try:
-		price_from_modules(doc)
+		price_from_modules(doc, tax)
 	except frappe.ValidationError as e:
 		frappe.clear_last_message()
 		return [_("Not priced yet: {0}").format(str(e))]
@@ -736,7 +738,8 @@ def save_content(doc, data: dict) -> list[str]:
 	"""A draft's title, letter head, price shown, validity, scoping answers, modules and
 	sections. There is one theme, so a `theme` sent is ignored. When the modules or the scoping
 	change, the data sections follow (those edited by hand are kept), the suggested timeline is
-	suggested again, and the quotation is priced again when its lines changed. Returns warnings."""
+	suggested again, and the quotation is priced again when its lines changed. `taxes_and_charges`
+	is the quotation's tax template ("": no tax). Returns warnings."""
 	require_draft(doc)
 	before = follow_state(doc)
 	answers_before = builder.scoping_answers(doc.scoping, doc.solution_type)
@@ -790,11 +793,12 @@ def save_content(doc, data: dict) -> list[str]:
 		follow_data(doc, before)
 	warnings = convert_written(doc, answers_before, factor)
 	doc.save()
-	if before["pricing"] != pricing_signature(doc) and kinds.of(doc).priced:
-		if doc.modules:
-			warnings += price_new_proposal(doc)
-		elif doc.quotation and factor != 1:
-			convert_quotation(doc, factor)
+	if kinds.of(doc).priced:
+		tax = data.get("taxes_and_charges")
+		if doc.modules and before["pricing"] != pricing_signature(doc):
+			warnings += price_new_proposal(doc, tax)
+		elif doc.quotation and (factor != 1 or tax is not None):
+			convert_quotation(doc, factor, tax)
 	return warnings
 
 
@@ -965,18 +969,26 @@ def edit_by_chat(doc, message: str) -> dict:
 	return {"reply": reply, "changes": changes, "warnings": warnings}
 
 
-def price_from_modules(doc) -> None:
+def price_from_modules(doc, tax: str | None = None) -> None:
 	"""The quotation's lines from the modules and the customisation days (builder.pricing_values),
-	through the quotation builder, so the band and the approvals apply."""
-	save_pricing(doc, builder.pricing_values(doc))
+	through the quotation builder, so the band and the approvals apply. `tax`: a tax template, ""
+	for no tax, None for the one it has (a new quotation's default)."""
+	values = builder.pricing_values(doc)
+	if tax is not None:
+		values["taxes_and_charges"] = tax
+	save_pricing(doc, values)
 
 
-def convert_quotation(doc, factor: float) -> None:
-	"""A quotation priced by hand (the proposal has no modules) at the same prices in the
-	proposal's new currency."""
+def convert_quotation(doc, factor: float, tax: str | None = None) -> None:
+	"""The quotation's own lines kept, in the proposal's new currency (`factor`) or with another
+	`tax` (price_from_modules)."""
 	from tbo_smart.api.finance.quotation import serialize_quotation
 
 	current = serialize_quotation(frappe.get_doc("Quotation", doc.quotation))
+	if tax is not None:
+		if factor == 1 and tax == current["taxes_and_charges"]:
+			return
+		current["taxes_and_charges"] = tax
 	kept = ("taxes_and_charges", "additional_discount_percentage", "commission", "terms")
 	save_pricing(
 		doc,
@@ -1015,7 +1027,12 @@ def save_pricing(doc, values: dict) -> None:
 		# a final price's new ERPNext Quotation (a quotation document's, or a proposal's while the
 		# proposal is the quotation) starts with the commercial defaults; given values win
 		values = {**commercial_defaults(doc), **values}
-	values = {**values, **builder.currency_values(doc)}
+	values = {
+		**values,
+		**builder.currency_values(doc),
+		# None isn't a choice: ERPNext may still find a tax for the lead or the items
+		"no_tax": values.get("taxes_and_charges") == "",
+	}
 	if quotation and frappe.db.get_value("Quotation", quotation, "docstatus") != 0:
 		quotation = q.create_revision(frappe.get_doc("Quotation", quotation)).name
 	saved = lead_quotation.save_quotation(doc.lead, values, quotation)

@@ -1,4 +1,4 @@
-# Hub proposals API (`tbo_smart.api.hub_proposals`), v3.4
+# Hub proposals API (`tbo_smart.api.hub_proposals`), v3.5
 
 **Status:** built 2026-10-19. The TBO Support hub's proposal builder (tbocloud/helpdesk
 `docs/proposals.md`) calls these. What proposals are and do: `proposals.md`; the documents after
@@ -27,7 +27,7 @@ otherwise) and count against the day's limit (417 "Today's AI proposal runs are 
 | `get_requirements_from_lead` | GET | `lead`, `acting_user` | `{text}`: the notes and minutes, newest first (no AI) |
 | `extract_requirements` | POST | `lead`, `text`, `acting_user` | `{template, scoping: Scoping}` for presales to confirm; nothing saved |
 | `read_chat_answer` | POST | `lead`, `question`, `text`, `acting_user` | `{language ("English" / "Malayalam" / "Mixed"), english, profile: {only the Profile fields given}, template, scoping: {only the Scoping keys given}}`: an off-script start-chat answer, one small call; nothing saved |
-| `create_proposal` | POST | `lead`, `template?`, `ai_draft` (0/1), `scoping?` (JSON `Scoping`), `requirements?`, `client_profile` (JSON `Profile`, required: industry and pain_points), `chat?` (JSON `[ChatLine]`), `acting_user` | `{proposal: Proposal, warnings: [text]}` |
+| `create_proposal` | POST | `lead`, `template?`, `ai_draft` (0/1), `scoping?` (JSON `Scoping`), `requirements?`, `client_profile` (JSON `Profile`, required: industry and pain_points), `chat?` (JSON `[ChatLine]`), `taxes_and_charges?` (a tax template, "" for no tax; none: the default), `acting_user` | `{proposal: Proposal, warnings: [text]}` |
 | `create_document` | POST | `document_type` (`Quotation` (not while the proposal is the quotation), `Work Order`, `BRD`, `SRS`, `Implementation Plan`), `source?` (the step's `source` in the chain: the latest accepted document before it) or `lead?` (when the step has no `source`: made from the lead, filled from its `prefill`), `acting_user` | `{proposal: Proposal, warnings: [text]}` (`client-documents.md` §2, §9) |
 | `get_document_chain` | GET | `lead`, `acting_user` | `Chain` |
 | `skip_steps` | POST | `lead`, `document_types` (JSON list of steps: the types, `Project`, `UAT`), `reason` (required, up to 500), `status?` (`Skipped`, the default, or `Not used`), `acting_user` | `Chain` (`client-documents.md` §9.1) |
@@ -44,7 +44,7 @@ otherwise) and count against the day's limit (417 "Today's AI proposal runs are 
 | `send_questionnaire` | POST | `name`, `recipients?`, `message?`, `acting_user` | `{proposal, url}` (an email on the lead) |
 | `apply_answers` | POST | `name`, `acting_user` | `{proposal, sections: [headings rebuilt], warnings}` (417 with no new answers) |
 | `get_proposal` | GET | `name`, `acting_user` | `Proposal` |
-| `save_proposal` | POST | `name`, `data` (JSON: any of `title`, `letter_head` (blank: the default), `pricing_mode`, `valid_till`, `requirements`, `client_profile`, `scoping`, `modules`, `sections`, `start_date` (an agreement's); `theme` is ignored), `acting_user` | `Proposal` with `warnings: [text]` (why the quotation couldn't be priced again) |
+| `save_proposal` | POST | `name`, `data` (JSON: any of `title`, `letter_head` (blank: the default), `pricing_mode`, `valid_till`, `requirements`, `client_profile`, `scoping`, `modules`, `sections`, `start_date` (an agreement's), `taxes_and_charges` (the price's tax template, "" for no tax); `theme` is ignored), `acting_user` | `Proposal` with `warnings: [text]` (why the quotation couldn't be priced again) |
 | `delete_proposal` | POST | `name`, `acting_user` | `{deleted: name}`. A **draft** only (refused once it went out, or when a later document was made from it), deleted for good with its quotation when that is a draft no other version prices from (else the quotation stays, linked to the version that prices from it); a deleted latest revision makes the one before it the latest again (`proposals.delete_draft`) |
 | `finalise_proposal` | POST | `name`, `ready` (1: Mark ready, 0: Reopen), `acting_user` | `Proposal` (`ready_on` set or cleared) |
 | `regenerate_section` | POST | `name`, `index`, `force` (0/1), `acting_user` | `{proposal, warnings, confirm}`: `confirm` (a question) when the section was edited by hand and `force` wasn't given; nothing changed then |
@@ -88,7 +88,9 @@ Options = {enabled: true, ai, can_edit_templates, email_subject (true: `send_pro
   timelines: [{title, days}], payment_terms: [titles], amc_plans: [titles],
   catalogue: [Module], currency (the sales company's, for the start page's module prices),
   currencies: [{name, symbol}] (enabled in ERPNext: what a proposal can be priced in),
-  branch_rate (TBO Smart Settings' Branch rate; 0: not set), images: [{name, title, alt_text, sections, solution_types, url}],
+  branch_rate (TBO Smart Settings' Branch rate; 0: not set), day_rate (its Day rate),
+  tax_templates: [{name, rows: [{label, rate}]}] (the company's, their "On Net Total" rows; []
+  for a person who may not read them), default_tax (what a new proposal's price starts with; "": none), images: [{name, title, alt_text, sections, solution_types, url}],
   letter_heads: [{name, is_default}], default_letter_head, proposal_letter_head,
   document_types: [DocumentType] (the switched-on ones, in the chain's order),
   proposal_is_quotation (true: no Quotation step, the proposal's price is final;
@@ -251,6 +253,9 @@ user with `acting_user`.
 
 ## Changelog
 
+- **v3.5 (2026-12-26):** the tax on a proposal's price (`proposals.md` §4.1b): `taxes_and_charges`
+  in `create_proposal` and `save_proposal`, `tax_templates`, `default_tax` and `day_rate` in the
+  options. A quotation's `taxes_and_charges` is "" when it charges no tax.
 - **v3.4 (2026-12-26):** a proposal in another currency (`proposals.md` §4.1a): the scoping's
   `currency` and `exchange_rate`, the options' `currencies`, `get_exchange_rate`. A caller that
   changes `currency` sends its prices already in the new one.

@@ -1476,6 +1476,34 @@ def make_gst_template(rate: float = 18, company: str | None = None, is_default: 
 	return name
 
 
+def set_item_tax(item_code: str, rate: float = 18, company: str | None = None) -> None:
+	"""The Item taxed at `rate`% by an Item Tax Template, which ERPNext adds to a quotation that has
+	no taxes (Accounts Settings, switched on here); rate 0 takes the Item's taxes off again."""
+	frappe.db.delete("Item Tax", {"parenttype": "Item", "parent": item_code})
+	if rate:
+		company = company or erpnext.get_default_company()
+		title = f"TBO Item GST {rate:g}%"
+		template = frappe.db.get_value("Item Tax Template", {"title": title, "company": company}, "name")
+		if not template:
+			template = (
+				frappe.get_doc(
+					{
+						"doctype": "Item Tax Template",
+						"title": title,
+						"company": company,
+						"taxes": [{"tax_type": get_vat_account(company), "tax_rate": rate}],
+					}
+				)
+				.insert(ignore_permissions=True)
+				.name
+			)
+		item = frappe.get_doc("Item", item_code)
+		item.append("taxes", {"item_tax_template": template})
+		item.save(ignore_permissions=True)
+		frappe.db.set_single_value("Accounts Settings", "add_taxes_from_item_tax_template", 1)
+	frappe.clear_document_cache("Item", item_code)
+
+
 def set_leaf_customer_group() -> None:
 	"""Selling Settings' default customer group on a leaf group: a fresh test site's default is
 	the "All Customer Groups" group node, which ERPNext refuses for a new Customer."""
@@ -1770,10 +1798,16 @@ def restore_template(name: str, before: dict) -> None:
 
 
 def make_hub_proposal(
-	lead: str, acting_user: str, template: str | None = None, ai_draft: int = 0, scoping: dict | None = None
+	lead: str,
+	acting_user: str,
+	template: str | None = None,
+	ai_draft: int = 0,
+	scoping: dict | None = None,
+	tax: str | None = None,
 ) -> dict:
 	"""A proposal for the lead through the hub API (hub_proposals.create_proposal) as `acting_user`,
-	with a filled client profile (CLIENT_PROFILE) and `scoping`; returns the proposal's payload."""
+	with a filled client profile (CLIENT_PROFILE), `scoping` and `tax` (a tax template, "" for none);
+	returns the proposal's payload."""
 	from tbo_smart.api import hub_proposals
 
 	return hub_proposals.create_proposal(
@@ -1783,6 +1817,7 @@ def make_hub_proposal(
 		json.dumps(scoping) if scoping else None,
 		None,
 		json.dumps(CLIENT_PROFILE),
+		taxes_and_charges=tax,
 		acting_user=acting_user,
 	)["proposal"]
 
