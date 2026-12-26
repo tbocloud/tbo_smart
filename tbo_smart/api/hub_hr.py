@@ -18,13 +18,15 @@ import os
 import frappe
 from frappe import _
 from frappe.model.workflow import apply_workflow, get_transitions, get_workflow_name
-from frappe.utils import cint
+from frappe.utils import cint, now_datetime
 
 from tbo_smart.api.hub_leads import acting_as
 from tbo_smart.api.hub_reports import HR_ROLES, MAX_ROWS, SALARY_ROLES, has, parse_list
 from tbo_smart.api.mobile.manager import decide_approval, pick_workflow_action
+from tbo_smart.interviews import move_interview
 from tbo_smart.lead_pipeline.lead_files import MAX_FILE_BYTES, TYPES
 from tbo_smart.sales import company_scope
+from tbo_smart.tbo_smart.doctype.tbo_joining_details.tbo_joining_details import PERSONAL_FIELDS
 
 # what the hub's HR pages list
 READ_DOCTYPES = {
@@ -136,6 +138,7 @@ MAPPERS = {
 		"Employee Onboarding",
 		"Employee",
 	): "hrms.hr.doctype.employee_onboarding.employee_onboarding.make_employee",
+	("Job Offer", "Employee"): "tbo_smart.api.hub_hr.employee_from_offer",
 }
 # what a submitted record offers, besides being opened: {doctype: {action: check on its row}}
 DONE_ACTIONS = {
@@ -159,6 +162,7 @@ MORE_DOCTYPES = {
 	"Offer Term",
 	"Appointment Letter Template",
 	"Employee Onboarding Template",
+	"TBO Joining Details",
 	# employees
 	"Employee Promotion",
 	"Employee Transfer",
@@ -604,7 +608,43 @@ def mapped_doc(doctype: str, from_doctype: str, from_name: str):
 	if not mapper:
 		frappe.throw(_("{0} can't be made from {1} here.").format(_(doctype), _(from_doctype)))
 	frappe.has_permission(from_doctype, "read", from_name, throw=True)
-	return frappe.get_attr(mapper)(from_name)
+	doc = frappe.get_attr(mapper)(from_name)
+	if doctype == "Employee":
+		job_offer = (
+			from_name
+			if from_doctype == "Job Offer"
+			else frappe.db.get_value(from_doctype, from_name, "job_offer")
+		)
+		if job_offer and frappe.db.exists("TBO Joining Details", job_offer):
+			frappe.get_doc("TBO Joining Details", job_offer).fill_employee(doc)
+		if not doc.first_name:
+			# HRMS maps only the whole name, but asks for the first
+			doc.first_name = doc.employee_name
+	return doc
+
+
+def employee_from_offer(job_offer: str):
+	"""The Employee HRMS maps from an accepted offer, once per offer. HRMS copies the offer's
+	status (Accepted), which isn't one an Employee may have."""
+	check_awaits_employee(job_offer)
+	doc = frappe.get_attr("hrms.hr.doctype.job_offer.job_offer.make_employee")(job_offer)
+	doc.status = "Active"
+	return doc
+
+
+def check_awaits_employee(job_offer: str) -> None:
+	"""Refuse an offer that wasn't accepted, or that an Employee was made from already."""
+	docstatus, status, applicant = frappe.db.get_value(
+		"Job Offer", job_offer, ["docstatus", "status", "job_applicant"]
+	)
+	if docstatus != 1 or status != "Accepted":
+		frappe.throw(_("An employee is made from a submitted job offer that was accepted."))
+	# HRMS 16 links the employee to the offer, 15 to the applicant
+	link = "job_offer" if frappe.get_meta("Employee").has_field("job_offer") else "job_applicant"
+	made_from = job_offer if link == "job_offer" else applicant
+	employee = made_from and frappe.db.get_value("Employee", {link: made_from})
+	if employee:
+		frappe.throw(_("Employee {0} was already made from this job offer.").format(employee))
 
 
 def form_fields(meta) -> list:
@@ -721,6 +761,26 @@ def copy_template_activities(doc) -> None:
 
 	for activity in get_onboarding_details(doc.get(template[0]), template[1]):
 		doc.append("activities", activity)
+
+
+@frappe.whitelist(methods=["POST"])
+def save_joining_details(job_offer: str, details: dict | str, acting_user: str | None = None) -> dict:
+	"""Keep what the person who accepted `job_offer` filled in about themselves (`details`, by
+	PERSONAL_FIELDS), over what they sent before, for the Employee made from the offer
+	(mapped_doc). The acting user is whoever sent them the link. Returns {name}."""
+	with acting_as(acting_user, HR_ROLES):
+		frappe.has_permission("Job Offer", "read", job_offer, throw=True)
+		check_awaits_employee(job_offer)
+		values = frappe.parse_json(details) if isinstance(details, str) else details or {}
+		if frappe.db.exists("TBO Joining Details", job_offer):
+			doc = frappe.get_doc("TBO Joining Details", job_offer)
+		else:
+			doc = frappe.new_doc("TBO Joining Details", job_offer=job_offer)
+		doc.update({fieldname: values.get(fieldname) or None for fieldname in PERSONAL_FIELDS})
+		doc.company = frappe.db.get_value("Job Offer", job_offer, "company")
+		doc.received_on = now_datetime()
+		doc.save()
+		return {"name": doc.name}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1030,6 +1090,8 @@ def save_hr_doc(
 				target.set("__newname", (values.get("__newname") or "").strip())
 			amend_from(target, values.get("amended_from"))
 			copy_template_activities(target)
+		elif doctype == "Interview":
+			move_interview(target)
 		if action == "Submit":
 			target.submit()
 		else:

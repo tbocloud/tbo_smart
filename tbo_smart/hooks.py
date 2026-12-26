@@ -160,6 +160,9 @@ doc_events = {
 		"validate": "tbo_smart.checkin.employee_checkin.validate",
 		"after_insert": "tbo_smart.checkin.employee_checkin.after_insert",
 	},
+	"Job Offer": {
+		"on_trash": "tbo_smart.tbo_smart.doctype.tbo_joining_details.tbo_joining_details.delete_with_offer"
+	},
 	"Quotation": {
 		"before_validate": [
 			# the payment schedule falls due on Valid till (docs/lead-pipeline.md §9.2)

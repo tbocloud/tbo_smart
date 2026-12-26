@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.56
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.58
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -1447,7 +1447,10 @@ record and can be created from its list where the user has create permission.
   required first; `default` is what a new record starts with, or, with `from_doctype` and
   `from_name`, what the desk's Create menu maps from that record (`MAPPERS`: an Employee from its
   Employee Onboarding, through HRMS's `make_employee`, refused until the tasks needed for the
-  employee are done). A doctype named by hand (autoname Prompt, e.g. Interview Type, Shift
+  employee are done; or an Employee from its Job Offer, through HRMS's `make_employee`, only from
+  a submitted offer that was Accepted and has no employee yet, starting as Active; the first name
+  is filled with the whole name where HRMS leaves it out). A doctype
+  named by hand (autoname Prompt, e.g. Interview Type, Shift
   Type on HRMS 15) asks its name first as `__newname`; one named by a field (autoname
   `field:<fieldname>`: a Skill, an Interview Type on newer HRMS) asks that field, required, though
   HRMS doesn't mark it so. A Link field's `can_create` says its record may be
@@ -1534,11 +1537,25 @@ record and can be created from its list where the user has create permission.
 - **`get_hr_file(file_url)`** (GET): the file itself (a download, not JSON), when the user may
   read it on the desk and it belongs to a record the hub reaches (or to none).
 
+- **`save_joining_details(job_offer, details)`** (POST; `details` `{field: value}`): what the person
+  who accepted the offer filled in on the hub's public page, kept in **TBO Joining Details** (one per
+  offer; sending again replaces it): `first_name`*, `middle_name`, `last_name`, `gender`*,
+  `date_of_birth`*, `marital_status`, `blood_group`, `cell_number`*, `current_address`*,
+  `permanent_address`*, `person_to_be_contacted`*, `relation`*, `emergency_phone_number`*,
+  `bank_name`, `bank_ac_no`, `ifsc_code`, `pan_number` (* required). The hub has nobody signed in
+  there, so the acting user is whoever sent the person the link; they need an HR role. Refused
+  unless the offer is submitted and Accepted with no employee yet. An Employee made from the offer,
+  or from an onboarding of that offer, starts with these values (`mapped_doc`). HR opens it as any
+  record; its bank name and account show only to `SALARY_ROLES`. Deleting the offer deletes them. Returns `{name}`.
+
 - **An Interview's own fields** (`tbo_smart/interviews.py`, added on migrate where HRMS is
   installed): `tbo_interview_mode` (Online or Offline, required on a new one),
   `tbo_meeting_link` (a URL, required when online) and `tbo_interview_place` (required when
   offline). They come in `get_hr_doc` like any field; the conditions are the form's, which the
   desk and the hub apply.
+- **Moving an interview**: HRMS keeps an Interview's date and times as first set, and changes them
+  only through its own Reschedule, which emails everyone. `save_hr_doc` takes new ones while the
+  interview is Pending and sends nothing (`move_interview`), as the hub sends its own emails.
 
 ### 2.40 Microsoft 365 accounts (`tbo_smart.api.microsoft365`)
 
@@ -1646,6 +1663,11 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 ## Changelog
 
+- **v1.58 (2026-12-27):** `save_joining_details` keeps what a person who accepted an offer filled in
+  (new doctype TBO Joining Details), and an Employee made from the offer or its onboarding starts
+  with it (§2.39).
+- **v1.57 (2026-12-27):** an Employee can be made from an accepted Job Offer (§2.39 `MAPPERS`), and
+  `save_hr_doc` can move an interview still to be held.
 - **v1.56 (2026-12-27):** an Interview says whether it is online or offline (§2.39): fields
   `tbo_interview_mode`, `tbo_meeting_link` and `tbo_interview_place`.
 - **v1.55 (2026-12-26):** Microsoft 365 accounts from the hub's employee page (§2.40
