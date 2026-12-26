@@ -383,10 +383,11 @@ The owner's request of 2026-12-26: a client abroad (Saudi Arabia) isn't charged 
   final price starts with the company's default, §4.1). It isn't kept on the scoping, so the
   quotation is the only record of it. A change of tax alone keeps the quotation's lines
   (`convert_quotation`); a quotation already sent is revised first.
-- **No tax stays no tax** (`overrides/quotation.py`). ERPNext fills a quotation that has no tax rows
+- **No tax stays no tax** (`quotations.no_tax_before_validate`). ERPNext fills a quotation that has no tax rows
   on every save, the submit when it is sent included: the template from the lead's Tax Rule, and rows
-  from the items' tax templates (Accounts Settings, on by default). `TBOQuotation` leaves a
-  proposal's quotation as it is, and other quotations go as ERPNext has them.
+  from the items' tax templates (Accounts Settings, on by default). Document events
+  leave that step out for a proposal's quotation; other quotations go as ERPNext has them. They
+  replace no controller class, so another app can still override Quotation.
 - A quotation that names a template but has no tax rows charges none, so it reads as no tax
   (`serialize_quotation`, `pricing_values`).
 - While the proposal isn't the quotation (`client-documents.md` §1.1), the quotation document made

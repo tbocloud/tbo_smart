@@ -336,6 +336,28 @@ def due_dates_after_validate(doc, method=None) -> None:
 		move_due_dates(doc)
 
 
+def no_tax_before_validate(doc, method=None) -> None:
+	"""Quotation `before_validate`: a proposal's quotation priced with no tax stays without it
+	(docs/proposals.md §4.1b). On every save, the submit when it is sent included, ERPNext fills a
+	quotation that has no tax rows from the lead's Tax Rule and from its items' tax templates; for
+	this one that step is left out until `no_tax_after_validate`."""
+	# a new quotation gets its `tbo_proposal` once it is saved, so the pricing flags the choice
+	if not doc.get("taxes") and (doc.flags.no_tax or doc.get("tbo_proposal")):
+		doc.taxes_and_charges = None
+		doc.dont_update_if_missing.append("taxes_and_charges")
+		doc.set_taxes_and_charges = add_no_taxes
+
+
+def add_no_taxes() -> None:
+	"""In place of ERPNext's `set_taxes_and_charges` on a quotation with no tax."""
+
+
+def no_tax_after_validate(doc, method=None) -> None:
+	"""Quotation `validate`: ERPNext's own step back on the document (`no_tax_before_validate`)."""
+	if doc.__dict__.pop("set_taxes_and_charges", None):
+		doc.dont_update_if_missing.remove("taxes_and_charges")
+
+
 def move_due_dates(doc) -> None:
 	"""The first payment falls due on Valid till; the later ones keep their days after it (two
 	rows on one date would be refused by ERPNext). Discount dates move with their rows."""
