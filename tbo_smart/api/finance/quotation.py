@@ -227,7 +227,7 @@ def apply_values(doc, values: frappe._dict) -> None:
 		# blank: ERPNext looks the rate up
 		doc.conversion_rate = flt(values.get("conversion_rate"))
 	template = values.get("taxes_and_charges") or None
-	# "No tax" picked on a proposal: ERPNext doesn't add any (overrides/quotation.py)
+	# "No tax" picked on a proposal: ERPNext doesn't add any (lead_pipeline.quotations.no_tax_before_validate)
 	doc.flags.no_tax = bool(values.get("no_tax"))
 	# also when the template is the same but has no rows: ERPNext fills a missing template's name
 	# from the lead's defaults without its rows (Accounts Settings' "add taxes from template" off),

@@ -143,10 +143,9 @@ after_install = "tbo_smart.install.after_install"
 # 	"ToDo": "custom_app.overrides.CustomToDo"
 # }
 
-override_doctype_class = {
-	"Report": "tbo_smart.overrides.report.TBOReport",
-	"Quotation": "tbo_smart.overrides.quotation.TBOQuotation",
-}
+# how a report runs has no document event to hook into
+# nosemgrep
+override_doctype_class = {"Report": "tbo_smart.overrides.report.TBOReport"}
 
 # Document Events
 # ---------------
@@ -162,9 +161,14 @@ doc_events = {
 		"after_insert": "tbo_smart.checkin.employee_checkin.after_insert",
 	},
 	"Quotation": {
-		# the payment schedule falls due on Valid till (docs/lead-pipeline.md §9.2)
-		"before_validate": "tbo_smart.lead_pipeline.quotations.due_dates_before_validate",
+		"before_validate": [
+			# the payment schedule falls due on Valid till (docs/lead-pipeline.md §9.2)
+			"tbo_smart.lead_pipeline.quotations.due_dates_before_validate",
+			# a proposal's quotation with no tax stays without it (docs/proposals.md §4.1b)
+			"tbo_smart.lead_pipeline.quotations.no_tax_before_validate",
+		],
 		"validate": [
+			"tbo_smart.lead_pipeline.quotations.no_tax_after_validate",
 			"tbo_smart.sales.remember_lead",
 			"tbo_smart.quotation_control.validate",
 			"tbo_smart.lead_pipeline.quotations.due_dates_after_validate",
