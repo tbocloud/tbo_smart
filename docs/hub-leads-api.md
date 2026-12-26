@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.54
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.55
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -1534,6 +1534,24 @@ record and can be created from its list where the user has create permission.
 - **`get_hr_file(file_url)`** (GET): the file itself (a download, not JSON), when the user may
   read it on the desk and it belongs to a record the hub reaches (or to none).
 
+### 2.40 Microsoft 365 accounts (`tbo_smart.api.microsoft365`)
+
+The hub's employee page creates an employee's Microsoft 365 account with Business Basic, as the
+Employee form does (`docs/microsoft-365.md`). The acting user must hold HR Manager or System
+Manager (`acting_as(acting_user, ROLES)`); only HR Manager creates, and only for an active
+employee they may edit, of the settings' company when one is set.
+
+- **`get_m365_account(employee)`** (GET): `{user_id, status, email, suggestion, domain, license,
+  can_create, can_refresh}`, or null when the feature is off or the user may do nothing (show
+  nothing). `suggestion`: the username to pre-fill; `status`: `Active` or `License pending`.
+- **`create_m365_account(employee, username)`** (POST): checks, creates the account and assigns
+  Business Basic: `{upn, user_id, status, licensed, license_error, temporary_password,
+  grace_seat}`. Show `temporary_password` once and never keep it; `grace_seat`: the seat's
+  subscription has expired or is unpaid, tell IT. A taken username, a deleted account with it, no
+  free seat or Microsoft's refusal throws (417) with a message for HR, before anything is made.
+- **`refresh_m365_status(employee)`** (POST): `Active` once IT has assigned the license by hand,
+  else `License pending`.
+
 ## 3. Links back to the hub
 
 Teams messages, emails and the morning digest link to the lead page when TBO Smart Settings →
@@ -1541,6 +1559,12 @@ Teams messages, emails and the morning digest link to the lead page when TBO Sma
 a lead opens at `<url>/<lead name>`, Call today at `<url>?view=call_today`. Blank: the desk.
 
 ## 4. Tests
+
+`tbo_smart/tests/test_microsoft365.py`: the calls in order and the user Microsoft gets; a taken
+username, a deleted account and no free seat stop before anything is made; a grace-period seat;
+a failed license left pending, then refreshed; retries, throttling and a renewed token; only HR
+Manager creates, once, for an active employee of the settings' company; usernames Microsoft
+refuses; the settings' checks; the secret's expiry reminder.
 
 `tbo_smart/tests/test_hub_hr.py`: only HR may ask; private text and unknown fields left out;
 only HR doctypes, salaries for HR Managers; the leave form's required fields; link search and
@@ -1615,6 +1639,10 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
+
+- **v1.55 (2026-12-26):** Microsoft 365 accounts from the hub's employee page (§2.40
+  `tbo_smart.api.microsoft365`): read an employee's account, create it with Business Basic, refresh
+  its status.
 
 - **v1.54 (2026-12-24):** the HR calls keep to `erp_company` (§1, "One company"): the HR report's
   employees and what is read for them, and the HR lists, dashboards and link searches. Until now

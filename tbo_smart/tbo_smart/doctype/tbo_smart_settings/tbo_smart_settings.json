@@ -210,7 +210,17 @@
   "column_break_lead_bank",
   "lead_bank_department_india",
   "lead_bank_department_uae",
-  "lead_bank_department_ksa"
+  "lead_bank_department_ksa",
+  "microsoft_365_section",
+  "enable_m365_accounts",
+  "m365_tenant_id",
+  "m365_client_id",
+  "m365_client_secret",
+  "m365_secret_expires_on",
+  "column_break_m365",
+  "m365_domain",
+  "m365_usage_location",
+  "m365_company"
  ],
  "fields": [
   {
@@ -1555,12 +1565,85 @@
    "fieldname": "bonvoice_api_token",
    "fieldtype": "Password",
    "label": "API token"
+  },
+  {
+   "fieldname": "microsoft_365_section",
+   "fieldtype": "Section Break",
+   "label": "Microsoft 365 accounts",
+   "collapsible": 1,
+   "description": "HR creates an employee's Microsoft 365 account and assigns Business Basic from the Employee form (docs/microsoft-365.md). IT registers an app in Entra ID with the application permissions User.ReadWrite.All, LicenseAssignment.ReadWrite.All and Organization.Read.All, grants admin consent and gives the values below."
+  },
+  {
+   "fieldname": "enable_m365_accounts",
+   "fieldtype": "Check",
+   "label": "HR creates Microsoft 365 accounts",
+   "default": "0",
+   "description": "Off: the Employee form has no Microsoft 365 buttons."
+  },
+  {
+   "fieldname": "m365_tenant_id",
+   "fieldtype": "Data",
+   "label": "Directory (tenant) ID",
+   "depends_on": "enable_m365_accounts",
+   "mandatory_depends_on": "enable_m365_accounts"
+  },
+  {
+   "fieldname": "m365_client_id",
+   "fieldtype": "Data",
+   "label": "Application (client) ID",
+   "depends_on": "enable_m365_accounts",
+   "mandatory_depends_on": "enable_m365_accounts"
+  },
+  {
+   "fieldname": "m365_client_secret",
+   "fieldtype": "Password",
+   "label": "Client secret",
+   "depends_on": "enable_m365_accounts",
+   "description": "The secret's value, not its ID. Whoever has it can create or change any user in Microsoft 365."
+  },
+  {
+   "fieldname": "m365_secret_expires_on",
+   "fieldtype": "Date",
+   "label": "Secret expires on",
+   "depends_on": "enable_m365_accounts",
+   "description": "System Managers are reminded 30 and 7 days before, and on the day."
+  },
+  {
+   "fieldname": "column_break_m365",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "m365_domain",
+   "fieldtype": "Data",
+   "label": "Email domain",
+   "default": "teambackoffice.com",
+   "depends_on": "enable_m365_accounts",
+   "mandatory_depends_on": "enable_m365_accounts",
+   "description": "The username goes before @ and this after it, for the sign-in and the email address."
+  },
+  {
+   "fieldname": "m365_usage_location",
+   "fieldtype": "Data",
+   "label": "Usage location",
+   "default": "IN",
+   "length": 2,
+   "depends_on": "enable_m365_accounts",
+   "mandatory_depends_on": "enable_m365_accounts",
+   "description": "Two-letter country code. Microsoft assigns no license without it."
+  },
+  {
+   "fieldname": "m365_company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "label": "Only employees of",
+   "depends_on": "enable_m365_accounts",
+   "description": "The company whose employees get accounts on this domain. Blank: any company."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tbo Smart",
  "name": "TBO Smart Settings",

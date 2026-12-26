@@ -46,7 +46,7 @@ required_apps = ["erpnext", "hrms"]
 # doctype_js = {"doctype" : "public/js/doctype.js"}
 doctype_js = {
 	"Quotation": ["public/js/quotation_adjustment.js", "public/js/quotation_due_dates.js"],
-	"Employee": "public/js/employee_documents.js",
+	"Employee": ["public/js/employee_documents.js", "public/js/employee_microsoft365.js"],
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -317,6 +317,7 @@ after_migrate = [
 	"tbo_smart.lead_pipeline.setup.after_migrate",
 	"tbo_smart.sales.call_batches.setup.after_migrate",
 	"tbo_smart.telephony.setup.setup_telephony",
+	"tbo_smart.microsoft365.setup_microsoft365",
 	# also a patch, but a site moved here on v15 has it marked done before v16 needs it
 	"tbo_smart.patches.v1.copy_sources_to_utm.execute",
 ]
@@ -333,6 +334,8 @@ scheduler_events = {
 		"tbo_smart.telephony.calls.purge_old_recordings",
 		# the hub's lead change feed keeps 30 days (docs/hub-leads-api.md §2.32)
 		"tbo_smart.sales.change_log.prune",
+		# Microsoft 365 accounts: the client secret is about to expire (docs/microsoft-365.md)
+		"tbo_smart.microsoft365.remind_secret_expiry",
 	],
 	"cron": {
 		# Phase 2 (receivables): digest at 08:00, reminders at 09:00, site time

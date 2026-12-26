@@ -4202,3 +4202,153 @@ def make_onboarding_template(title: str = "TBO Smart Hub Onboarding") -> str:
 		.insert(ignore_permissions=True)
 		.name
 	)
+
+
+TEST_M365_TENANT = "11111111-2222-3333-4444-555555555555"
+TEST_M365_CLIENT = "66666666-7777-8888-9999-000000000000"
+TEST_M365_SKU_ID = "3b555118-da6a-4418-894f-7df1e2096870"
+
+
+def enable_microsoft365(**values) -> None:
+	"""Microsoft 365 accounts on with a test app registration (teambackoffice.com, IN) and no
+	cached Graph token; `values` override any setting."""
+	set_smart_lead_settings(
+		enable_m365_accounts=1,
+		m365_tenant_id=TEST_M365_TENANT,
+		m365_client_id=TEST_M365_CLIENT,
+		m365_domain="teambackoffice.com",
+		m365_usage_location="IN",
+		m365_company=None,
+		m365_secret_expires_on=None,
+		**values,
+	)
+	store_settings_secret("m365_client_secret", "test-m365-secret")
+	frappe.cache.delete_keys("tbo_m365_token")
+
+
+def disable_microsoft365() -> None:
+	set_smart_lead_settings(enable_m365_accounts=0)
+	store_settings_secret("m365_client_secret", None)
+	frappe.cache.delete_keys("tbo_m365_token")
+
+
+def make_m365_employee(email: str, first_name: str, last_name: str | None = None, **fields) -> str:
+	"""An active Employee of the default company for the Microsoft 365 tests, without an account
+	(made again from scratch when an earlier run left it with one). Returns its name."""
+	ensure_company_holiday_list()
+	name = frappe.db.get_value("Employee", {"user_id": email})
+	if name:
+		frappe.delete_doc("Employee", name, force=True, ignore_permissions=True)
+	make_user(email, ("Employee",))
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Employee",
+				"first_name": first_name,
+				"last_name": last_name,
+				"company": erpnext.get_default_company(),
+				"user_id": email,
+				"date_of_birth": "1990-05-08",
+				"date_of_joining": "2020-01-01",
+				"gender": "Female",
+				"status": "Active",
+				**fields,
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
+class FakeGraph:
+	"""Microsoft's sign-in and Graph as the Microsoft 365 tests need them, for patching
+	`requests.post` (the token) and `requests.request` (Graph) in tbo_smart.microsoft365.
+
+	`users`: the user principal names that exist; `deleted`: deleted users as Graph lists them;
+	`seats`: Business Basic's (enabled, warning, consumed); `assign_statuses`: the statuses
+	assignLicense answers in turn (then 200); `throttle`/`expire`: Graph answers the next call
+	429 (Retry-After 3) or 401 first. Every Graph call is kept in `calls` as (method, path, json).
+	"""
+
+	def __init__(self, users=(), deleted=(), seats=(10, 0, 5), assign_statuses=(), licensed=False):
+		self.users = set(users)
+		self.deleted = list(deleted)
+		self.seats = seats
+		self.assign_statuses = list(assign_statuses)
+		self.licensed = licensed
+		self.throttle = False
+		self.expire = False
+		self.calls = []
+		self.tokens = 0
+
+	def post(self, url, data=None, timeout=None):
+		self.tokens += 1
+		return ai_http_response(200, {"access_token": f"token-{self.tokens}", "expires_in": 3599})
+
+	def request(self, method, url, headers=None, timeout=None, json=None):
+		path = url.removeprefix("https://graph.microsoft.com/v1.0")
+		self.calls.append((method, path, json))
+		if self.throttle:
+			self.throttle = False
+			response = ai_http_response(429, {"error": {"message": "Too many requests"}})
+			response.headers = {"Retry-After": "3"}
+			return response
+		if self.expire:
+			self.expire = False
+			return ai_http_response(401, {"error": {"message": "Token expired"}})
+		return self.answer(method, path, json)
+
+	def answer(self, method, path, body):
+		if method == "GET" and path.startswith("/users/") and "assignedLicenses" in path:
+			licenses = [{"skuId": TEST_M365_SKU_ID}] if self.licensed else []
+			return ai_http_response(200, {"assignedLicenses": licenses})
+		if method == "GET" and path.startswith("/users/"):
+			upn = path.split("?")[0].removeprefix("/users/").replace("%40", "@")
+			if upn in self.users:
+				return ai_http_response(200, {"id": "existing-id"})
+			return ai_http_response(404, {"error": {"message": "Resource does not exist"}})
+		if method == "GET" and path.startswith("/directory/deletedItems"):
+			return ai_http_response(200, {"value": self.deleted})
+		if method == "GET" and path == "/subscribedSkus":
+			enabled, warning, consumed = self.seats
+			sku = {
+				"skuId": TEST_M365_SKU_ID,
+				"skuPartNumber": "O365_BUSINESS_ESSENTIALS",
+				"capabilityStatus": "Enabled",
+				"prepaidUnits": {"enabled": enabled, "warning": warning, "suspended": 0},
+				"consumedUnits": consumed,
+			}
+			other = {
+				"skuId": "other",
+				"skuPartNumber": "O365_BUSINESS_PREMIUM",
+				"capabilityStatus": "Enabled",
+				"prepaidUnits": {"enabled": 9, "warning": 0},
+				"consumedUnits": 0,
+			}
+			return ai_http_response(200, {"value": [other, sku]})
+		if method == "POST" and path == "/users":
+			if body["userPrincipalName"] in self.users:
+				return ai_http_response(400, {"error": {"message": "Another object with the same value"}})
+			self.users.add(body["userPrincipalName"])
+			return ai_http_response(201, {"id": "new-user-id", **body})
+		if method == "POST" and path.endswith("/assignLicense"):
+			status = self.assign_statuses.pop(0) if self.assign_statuses else 200
+			if status == 200:
+				self.licensed = True
+				return ai_http_response(200, {"id": "new-user-id"})
+			return ai_http_response(status, {"error": {"message": f"License error {status}"}})
+		return ai_http_response(404, {"error": {"message": "Unexpected call"}})
+
+	def paths(self, method: str | None = None) -> list[str]:
+		return [path for m, path, _body in self.calls if method in (None, m)]
+
+	@contextlib.contextmanager
+	def patched(self):
+		"""Graph and the sign-in answered by this fake, and no real waiting."""
+		with (
+			patch("tbo_smart.microsoft365.requests.post", side_effect=self.post),
+			patch("tbo_smart.microsoft365.requests.request", side_effect=self.request),
+			patch("tbo_smart.microsoft365.time.sleep") as sleep,
+		):
+			self.sleep = sleep
+			yield self
