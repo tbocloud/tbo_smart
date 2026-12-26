@@ -36,8 +36,10 @@ class TestHubReports(FrappeTestCase):
 		frappe.set_user("Administrator")
 		make_user(HUB, ["System Manager", "Hub Integration"])
 		make_user(ADMIN, ["System Manager"])
-		make_staff(HR_MANAGER, ["HR Manager"])
-		make_staff(HR_USER, ["HR User"])
+		# without the Employee User Permission ERPNext gives a linked user, which would leave HR
+		# only their own record
+		make_staff(HR_MANAGER, ["HR Manager"], create_user_permission=0)
+		make_staff(HR_USER, ["HR User"], create_user_permission=0)
 		make_staff(SELLER, ["Sales User"])
 		make_staff(PROJECTS_HEAD, ["Projects Manager"])
 		cls.worker = make_staff(WORKER)
