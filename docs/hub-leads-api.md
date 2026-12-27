@@ -455,7 +455,8 @@ Split = {lead, lead_name, company_name, lead_owner, owner_name,
 **Which documents:** a lead's submitted Sales Orders (through the deal made from it,
 `Sales Order.opportunity`, or a line from its quotation, `Sales Order Item.prevdoc_docname`)
 while one of their splits is outstanding; a lead with no order its newest latest-revision
-quotation that is with the client or accepted (`tbo_quote_status`).
+quotation that is with the client or accepted (`tbo_quote_status`), while one of its splits is
+outstanding.
 
 **Splits:** the document's Payment Schedule when a person set one (a payment term on a row,
 or more than one row). ERPNext gives every quotation and order a schedule; one 100% row with
@@ -471,7 +472,10 @@ split (an order's dated by its schedule, a quotation's undated).
 (each invoice's paid share, split over its orders by their lines), settling the splits in due
 order. ERPNext fills Payment Schedule `paid_amount` only when a receipt names the payment
 term, so it is not used. An advance and an invoice paid separately on one order count as the
-larger of the two.
+larger of the two. A quotation (its lead has no order) is settled the same way by what the
+lead's invoices made by hand (§2.8.1) have been paid; without this the advance showed as
+collected and still to collect at once. Once the lead has an order, those invoices settle
+nothing: nothing says they bill the order.
 
 **Status:** Received (nothing outstanding); Overdue (an order's split past its date); Due (on
 or before a week from today; a quotation's split past its date is expected now, never
@@ -1600,7 +1604,8 @@ user (everyone) and a salesperson (themselves only).
 `tbo_smart/tests/test_lead_money.py`: the intake by day and owner without imports, its scope
 and owner filter and the `intake` metric; a list row's latest quotation and proposal; a sent
 proposal split by its milestones; an order's schedule settled by a receipt (received, upcoming,
-overdue, paid off), the advances and the months.
+overdue, paid off), the advances and the months; a quotation's splits settled by a paid invoice
+made by hand.
 
 `tbo_smart/tests/test_hub_leads.py`: the integration user must name an enabled sales user
 (unknown, disabled and non-sales users refused); anyone else acts only as themselves; lists and
@@ -1661,6 +1666,9 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 ## Changelog
 
+- **v1.61 (2026-12-27):** `get_proposal_money`'s splits (`to_collect`, `overdue`, `by_month`) take
+  off what a lead's invoices made by hand have been paid, when the lead has a quotation and no
+  Sales Order (§2.8 *Received*).
 - **v1.60 (2026-12-27):** `set_stage` to Closed – Won no longer takes `won_amount`; `won_amount` on
   the lead is only what was entered before.
 - **v1.59 (2026-12-27):** `get_hr_doc` lays out, and `save_hr_doc` takes, a record's photo field
