@@ -16,6 +16,9 @@ Where the money is read from (ERPNext v15):
   paid (each invoice's paid share, split over the orders its items come from). Payment Schedule
   `paid_amount` is left aside: ERPNext fills it only when a receipt names the payment term.
   The received amount settles the order's splits in due order.
+- **Received on a quotation** (a lead without an order): what the lead's invoices made by hand
+  (`manual_lines`) have been paid, settling its splits the same way. With an order they are left
+  aside: nothing says the invoice bills the order.
 - **Splits:** an order's payment schedule; ERPNext doesn't carry a quotation's payment terms
   to its order (`field_no_map`), so an order with only ERPNext's filler row takes its
   quotation's schedule as shares of the order's total. A lead without an order has its latest
@@ -58,8 +61,9 @@ class ProposalMoney(LeadOverview):
 	def build_money(self) -> dict:
 		self.today = getdate(today())
 		orders = self.lead_orders()
-		lines = [*invoice_lines(list(orders)), *manual_lines(self.lead_criterion(), self.Lead)]
-		splits = self.splits(orders)
+		by_hand = manual_lines(self.lead_criterion(), self.Lead)
+		lines = [*invoice_lines(list(orders)), *by_hand]
+		splits = self.splits(orders, received_by_hand(by_hand))
 		invoices = self.invoiced(lines, orders)
 		receipts = self.collected(orders, lines)
 		sent = self.sent_proposals()
@@ -224,9 +228,10 @@ class ProposalMoney(LeadOverview):
 
 	# ---------- the splits ----------
 
-	def splits(self, orders: dict) -> list[dict]:
-		"""Every payment split of the scope's orders still being paid, and of the latest
-		quotation of each lead without an order, by due date (undated last)."""
+	def splits(self, orders: dict, by_hand: dict) -> list[dict]:
+		"""Every payment split still being paid of the scope's orders, and of the latest quotation
+		of each lead without an order (settled by `by_hand`, `received_by_hand`), by due date
+		(undated last)."""
 		quotes = self.expected_quotations(exclude={row.lead for row in orders.values()})
 		sources = self.order_quotations(list(orders))
 		schedules = self.schedules(list(orders) + list(quotes) + list(sources.values()))
@@ -249,8 +254,11 @@ class ProposalMoney(LeadOverview):
 			splits = self.document_splits(
 				QUOTATION, name, quote.base_grand_total, schedules.get(name, []), milestones.get(name, [])
 			)
-			settle(splits, 0.0)
-			rows += [{**row, "lead": quote.lead, "quote_status": quote.tbo_quote_status} for row in splits]
+			settle(splits, by_hand.get(quote.lead, 0.0))
+			if any(row["outstanding"] > TOLERANCE for row in splits):
+				rows += [
+					{**row, "lead": quote.lead, "quote_status": quote.tbo_quote_status} for row in splits
+				]
 		for row in rows:
 			row["status"] = self.split_status(row)
 		self.add_leads(rows)
@@ -667,6 +675,15 @@ def received_on(orders: dict) -> dict:
 	for line in invoice_lines(list(orders)):
 		billed[line.sales_order] += line.share * (invoice_total(line) - invoice_outstanding(line))
 	return {name: max(received[name], billed[name]) for name in orders}
+
+
+def received_by_hand(lines: list) -> dict:
+	"""{lead: what its invoices made by hand (`manual_lines`) have been paid, company currency}."""
+	received = {}
+	for line in lines:
+		paid = line.share * (invoice_total(line) - invoice_outstanding(line))
+		received[line.lead] = received.get(line.lead, 0.0) + paid
+	return received
 
 
 def set_by_person(schedule) -> bool:

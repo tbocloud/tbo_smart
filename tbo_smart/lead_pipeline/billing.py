@@ -22,6 +22,7 @@ from tbo_smart.lead_pipeline.money import (
 	invoice_total,
 	manual_lines,
 	orders_of,
+	received_by_hand,
 	received_on,
 )
 from tbo_smart.sales.stages import quoted_amount
@@ -48,8 +49,7 @@ def lead_billing(lead: str) -> dict | None:
 		"invoiced": invoiced,
 		# on the orders as the money figures; on a hand-made invoice, what it has been paid
 		"received": flt(
-			sum(received_on(orders).values())
-			+ sum(line.share * (invoice_total(line) - invoice_outstanding(line)) for line in by_hand),
+			sum(received_on(orders).values()) + sum(received_by_hand(by_hand).values()),
 			2,
 		),
 		"outstanding": flt(sum(row["outstanding"] for row in invoices), 2),

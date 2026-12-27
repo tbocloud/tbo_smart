@@ -381,6 +381,54 @@ class TestCollections(LeadMoneyTestCase):
 		# the receipt for the invoice made by hand is collected
 		self.assertEqual(result["totals"]["advances"], total(by_customer))
 
+	def test_a_paid_invoice_made_by_hand_settles_the_quotation_splits(self):
+		other = make_lead(BDE, "Ravi Kumar")
+		frappe.set_user(BDE)
+		quotations = {}
+		for lead in (self.lead, other):
+			name = save_lead_quotation(
+				lead, SERVICE, 100000, payment_terms_template=TERMS, valid_till=add_days(nowdate(), 5)
+			)["name"]
+			lead_quotation.mark_sent(name, "Manual", follow_up_days=0)
+			quotations[lead] = name
+		frappe.set_user("Administrator")
+		total = flt(frappe.db.get_value("Quotation", quotations[self.lead], "base_grand_total"))
+		advance, second = flt(total * 0.4, 2), flt(total * 0.6, 2)
+		# no Sales Order: the invoice is typed by hand to the customer made from the lead
+		customer = make_customer(f"TBO Money By Hand {frappe.generate_hash(length=6)}")
+		frappe.db.set_value("Customer", customer, "lead_name", self.lead)
+		invoice = make_customer_invoice(customer, total)
+		frappe.set_user(HUB)
+		# invoiced but unpaid: both quotations are still to collect in full
+		self.assertEqual(self.money()["totals"]["to_collect"], flt(total * 2, 2))
+
+		frappe.set_user("Administrator")
+		make_receipt("Sales Invoice", invoice.name, advance)
+		frappe.set_user(HUB)
+		result = self.money()
+		self.assertEqual(
+			[
+				(row["document"], row["label"], row["received"], row["outstanding"], row["status"])
+				for row in self.splits_of(result, self.lead)
+			],
+			[
+				(quotations[self.lead], ADVANCE, advance, 0, money.RECEIVED),
+				(quotations[self.lead], SECOND, 0, second, money.UPCOMING),
+			],
+		)
+		# the other lead's quotation keeps its splits whole
+		self.assertEqual([row["received"] for row in self.splits_of(result, other)], [0, 0])
+		totals = result["totals"]
+		self.assertEqual((totals["advances"], totals["to_collect"]), (advance, flt(total + second, 2)))
+
+		# paid in full: the quotation drops off the list
+		frappe.set_user("Administrator")
+		make_receipt("Sales Invoice", invoice.name)
+		frappe.set_user(HUB)
+		result = self.money()
+		self.assertEqual(self.splits_of(result, self.lead), [])
+		self.assertEqual(result["totals"]["to_collect"], total)
+
 	def test_an_advance_pulled_into_the_invoice_is_collected_once(self):
 		frappe.set_user(BDE)
 		name = save_lead_quotation(self.lead, SERVICE, 100000)["name"]
