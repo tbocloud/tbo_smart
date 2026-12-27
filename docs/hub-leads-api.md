@@ -1495,9 +1495,10 @@ record and can be created from its list where the user has create permission.
   title_field, permissions, workflow}`. `doc` is `as_dict` of what the user may read (field
   permission levels applied; dates as text; `__islocal` while new). `tabs` is the desk form's
   layout, `[{label, depends_on, sections: [{label, collapsible, depends_on, columns:
-  [[field]]}]}]`, with the fields the user may read that aren't hidden (and not Button, HTML,
-  Image, Password, Geolocation, Signature, Barcode), each `{fieldname, label, fieldtype, options,
-  reqd, read_only, allow_on_submit, depends_on, mandatory_depends_on, read_only_depends_on,
+  [[field]]}]}]`, with the fields the user may read that aren't hidden (but for the record's
+  photo, an Employee's `image`, which the desk sets from its sidebar; and not Button, HTML, Image,
+  Password, Geolocation, Signature, Barcode), each `{fieldname, label, fieldtype, options, reqd,
+  read_only, allow_on_submit, depends_on, mandatory_depends_on, read_only_depends_on,
   fetch_from, fetch_if_empty, description, in_list_view, bold, can_create, link_filters}`
   (`read_only` also when the user can't write its level; `reqd` off where HRMS fills it as it
   saves, `SAVE_FILLED`, or a row copies it, `ROW_COPIES`); the conditions are the desk's own
@@ -1663,6 +1664,8 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 ## Changelog
 
+- **v1.59 (2026-12-27):** `get_hr_doc` lays out, and `save_hr_doc` takes, a record's photo field
+  although the desk hides it (an Employee's `image`, §2.39).
 - **v1.58 (2026-12-27):** `save_joining_details` keeps what a person who accepted an offer filled in
   (new doctype TBO Joining Details), and an Employee made from the offer or its onboarding starts
   with it (§2.39).

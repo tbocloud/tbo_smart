@@ -928,8 +928,8 @@ def row_fields(doc, table, pay: bool, creatable: set) -> list[dict]:
 
 def readable(meta, pay: bool, parent: str | None = None) -> list:
 	"""The fields of `meta` (with its breaks) the acting user may read on the record page: of a
-	permission level they may read, not hidden, not of UNSHOWN_TYPES, and pay details only with
-	`pay`; `parent` is the record's doctype when `meta` is a table's row."""
+	permission level they may read, not hidden (but for the record's photo), not of UNSHOWN_TYPES,
+	and pay details only with `pay`; `parent` is the record's doctype when `meta` is a table's row."""
 	levels = set(meta.get_permlevel_access("read", parenttype=parent))
 	return [
 		f
@@ -937,7 +937,8 @@ def readable(meta, pay: bool, parent: str | None = None) -> list:
 		if f.fieldtype in BREAK_TYPES
 		or (
 			f.permlevel in levels
-			and not f.hidden
+			# the desk hides an Employee's photo field, as it sets the photo from its sidebar
+			and (not f.hidden or (f.fieldtype == "Attach Image" and f.fieldname == meta.image_field))
 			and f.fieldtype not in UNSHOWN_TYPES
 			and (pay or f.fieldname not in PAY_FIELDS)
 		)

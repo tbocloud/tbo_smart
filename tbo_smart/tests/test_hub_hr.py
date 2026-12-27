@@ -463,6 +463,20 @@ class TestHubHr(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			hr.get_hr_file(made["file_url"], acting_user=SELLER)
 
+	def test_an_employees_photo_is_set_from_the_record_page(self):
+		photo = page_fields(hr.get_hr_doc("Employee", self.worker, acting_user=HR_MANAGER))["image"]
+		self.assertEqual((photo["fieldtype"], photo["read_only"]), ("Attach Image", 0))
+		pixel = (
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+		)
+		made = hr.attach_hr_file(
+			"Employee", "photo.png", pixel, name=self.worker, fieldname="image", acting_user=HR_MANAGER
+		)
+		page = hr.get_hr_doc("Employee", self.worker, acting_user=HR_MANAGER)
+		saved = hr.save_hr_doc({**page["doc"], "image": made["file_url"]}, acting_user=HR_MANAGER)
+		self.assertEqual(saved["doc"]["image"], made["file_url"])
+		self.assertEqual(frappe.db.get_value("Employee", self.worker, "image"), made["file_url"])
+
 	def test_fetched_values_and_links_go_by_what_the_user_may_read(self):
 		values = hr.get_hr_link_values("Employee", self.worker, ["employee_name", "ctc"], acting_user=HR_USER)
 		self.assertIn("employee_name", values)
