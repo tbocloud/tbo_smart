@@ -352,7 +352,10 @@ class TestHubHr(FrappeTestCase):
 		# sent again, the newer answer counts
 		hr.save_joining_details(offer, details, acting_user=HR_USER)
 
-		page = hr.get_hr_doc("Employee", None, "Job Offer", offer, acting_user=HR_MANAGER)["doc"]
+		# HRMS 15 lets only an HR User read a job offer, and only an HR Manager sees bank details
+		both = "hubhr.hrboth@tbosmart.test"
+		make_user(both, ("HR Manager", "HR User"))
+		page = hr.get_hr_doc("Employee", None, "Job Offer", offer, acting_user=both)["doc"]
 		self.assertEqual((page["first_name"], page["last_name"]), ("Asha", "Rao"))
 		self.assertEqual(str(page["date_of_birth"]), "1998-04-12")
 		self.assertEqual(page["bank_ac_no"], "000123")
