@@ -10,7 +10,6 @@ from tbo_smart import lead_source
 from tbo_smart.lead_pipeline import lead_category
 from tbo_smart.lead_pipeline.statuses import (
 	AUTO_LOST_REASONS,
-	CLOSED_WON,
 	LOST_STATUSES,
 	NEW_LEAD,
 	STATUS_NAMES,
@@ -35,7 +34,6 @@ QUOTE_STATUSES = (
 	"Expired",
 )
 LOST_DEPENDS_ON = "eval:" + str(list(LOST_STATUSES)).replace("'", '"') + ".includes(doc.tbo_stage)"
-WON_DEPENDS_ON = f'eval:doc.tbo_stage == "{CLOSED_WON}"'
 PRINT_FORMAT = "TBO Quotation"
 SEGMENTS = ("Retail", "Small", "Medium", "Large", "Premium")
 HUB_ROLE = "Hub Integration"
@@ -264,14 +262,15 @@ def get_pipeline_fields() -> dict:
 				"depends_on": LOST_DEPENDS_ON,
 			},
 			{
-				# what the lead was won for: its sales targets' won value (sales.stages.require_won_amount)
+				# kept for the leads won while Closed – Won asked for it (LeadOverview.won_values)
 				"fieldname": "tbo_won_amount",
 				"fieldtype": "Currency",
 				"label": "Won amount",
 				"insert_after": "tbo_lost_notes",
-				"depends_on": WON_DEPENDS_ON,
+				"depends_on": "eval:doc.tbo_won_amount",
+				"read_only": 1,
 				"no_copy": 1,
-				"description": "Asked when the lead moves to Closed – Won; counts as its won value.",
+				"description": "What the lead was won for. No longer asked at Closed – Won.",
 			},
 			{
 				# what the client's website says, read once for its proposals (proposal_profile)

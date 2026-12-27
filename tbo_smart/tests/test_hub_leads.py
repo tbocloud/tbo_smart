@@ -274,20 +274,9 @@ class TestHubLeads(FrappeTestCase):
 		self.assertEqual(
 			(lost["lead"]["tbo_lost_reason"], lost["lead"]["tbo_lost_notes"]), ("Other", "Bought elsewhere")
 		)
-		# Closed – Won asks what the lead was won for; zero or below isn't an amount
-		self.assertRaises(frappe.ValidationError, hub.set_stage, name, CLOSED_WON, acting_user=BDE)
-		self.assertRaises(
-			frappe.ValidationError, hub.set_stage, name, CLOSED_WON, won_amount=0, acting_user=BDE
-		)
-		self.assertRaises(
-			frappe.ValidationError, hub.set_stage, name, CLOSED_WON, won_amount=-5, acting_user=BDE
-		)
-		won = hub.set_stage(name, CLOSED_WON, won_amount="180000", acting_user=BDE)
-		self.assertEqual((won["lead"]["tbo_stage"], won["lead"]["won_amount"]), (CLOSED_WON, 180000))
-		# a won lead saved again isn't asked again
-		self.assertEqual(
-			hub.update_lead(name, {"job_title": "Founder"}, acting_user=BDE)["lead"]["won_amount"], 180000
-		)
+		# Closed – Won asks for no amount
+		won = hub.set_stage(name, CLOSED_WON, acting_user=BDE)
+		self.assertEqual((won["lead"]["tbo_stage"], won["lead"]["won_amount"]), (CLOSED_WON, None))
 
 		entry = hub.add_note(name, "Called back", acting_user=BDE)
 		self.assertEqual((entry["who"], entry["text"]), (BDE, "Called back"))

@@ -59,7 +59,6 @@ class LeadStage:
 		self.fill_lost_reason()
 		self.flag_wrong_number()
 		self.require_lost_reason()
-		self.require_won_amount()
 		self.require_proposal_sent()
 		record_change(self.doc)
 
@@ -87,20 +86,6 @@ class LeadStage:
 			frappe.throw(_("Give a reason for losing the lead."), title=_("Lost reason"))
 		if self.doc.tbo_lost_reason == OTHER_REASON and not (self.doc.get("tbo_lost_notes") or "").strip():
 			frappe.throw(_("Describe why the lead was lost."), title=_("Lost reason"))
-
-	def require_won_amount(self):
-		"""A lead entering Closed – Won says what it was won for: that amount is its won value
-		(sales targets, the overview). A move the system makes (a quotation accepted) takes the
-		latest quotations' total. Leads won before keep their quotation, deal or Sales Orders, so
-		only the move into the stage asks."""
-		if self.doc.tbo_stage != CLOSED_WON or frappe.flags.in_import or not self.entering_stage():
-			return
-		if flt(self.doc.get("tbo_won_amount")) <= 0 and self.doc.flags.tbo_auto_status:
-			self.doc.tbo_won_amount = quoted_amount(self.doc.name)
-		if flt(self.doc.get("tbo_won_amount")) < 0:
-			frappe.throw(_("The won amount can't be negative."), title=_("Won amount"))
-		if flt(self.doc.get("tbo_won_amount")) <= 0 and not self.doc.flags.tbo_auto_status:
-			frappe.throw(_("Enter the amount the lead was won for."), title=_("Won amount"))
 
 	def require_proposal_sent(self):
 		"""A person moves a lead into Closed – Won only once its proposal has reached the client
@@ -152,12 +137,10 @@ def validate_lead(doc, method=None):
 	LeadStage(doc).validate()
 
 
-def set_lead_stage(
-	name: str, stage: str, lost_reason: str | None = None, won_amount: float | str | None = None
-):
+def set_lead_stage(name: str, stage: str, lost_reason: str | None = None):
 	"""Save a lead's new stage under the session user's permissions; a Lost-type stage that
-	needs one (Closed – Lost) gets a reason (`set_lost_reason`); Not Interested, Wrong Number and Small Business fill theirs. Closed – Won needs `won_amount`, what it was won
-	for (`LeadStage.require_won_amount`). Returns the lead."""
+	needs one (Closed – Lost) gets a reason (`set_lost_reason`); Not Interested, Wrong Number and Small Business fill theirs.
+	Returns the lead."""
 	if stage not in STATUS_NAMES:
 		frappe.throw(_("{0} is not a lead stage.").format(stage))
 	lead = frappe.get_doc(LEAD, name)
@@ -165,8 +148,6 @@ def set_lead_stage(
 	lead.tbo_stage = stage
 	if needs_lost_reason(stage):
 		set_lost_reason(lead, lost_reason, _("Give a reason for losing the lead."))
-	if stage == CLOSED_WON and won_amount not in (None, ""):
-		lead.tbo_won_amount = flt(won_amount)
 	system_save(lead)
 	return lead
 

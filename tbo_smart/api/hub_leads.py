@@ -1569,16 +1569,15 @@ def set_stage(
 	stage: str,
 	note: str | None = None,
 	acting_user: str | None = None,
-	won_amount: float | str | None = None,
 ) -> dict:
 	"""Move the lead to `stage`. Closed – Lost needs `note`, its lost reason (Not Interested, Wrong Number and Small Business fill their own) (a lost reason's name,
 	or free text, saved as "Other" with the text); for any other stage `note` is added as a
-	note. Closed – Won needs `won_amount`, what the lead was won for."""
+	note."""
 	with acting_as(acting_user):
 		if needs_lost_reason(stage):
 			set_lead_stage(name, stage, note)
 		else:
-			set_lead_stage(name, stage, won_amount=won_amount)
+			set_lead_stage(name, stage)
 			if (note or "").strip():
 				add_comment_note("Lead", name, note)
 		return lead_payload(name)

@@ -129,8 +129,8 @@ Row = {name, lead_name, company_name, email_id, mobile_no, tbo_stage, segment, l
 Lead = {name, lead_name, first_name, last_name, company_name, email_id, mobile_no, phone,
   whatsapp_no, job_title, website, source, territory, industry, state, district, org_size, segment, tbo_stage,
   status (ERPNext's own, read only), lead_owner, owner_name, tbo_score, tbo_temperature
-  (Hot / Warm / Cold), tbo_score_reason, tbo_lost_reason, tbo_lost_notes, won_amount (what it was won for | null),
-  quoted_amount (its latest quotations' total, 0 without one: the won amount's suggestion),
+  (Hot / Warm / Cold), tbo_score_reason, tbo_lost_reason, tbo_lost_notes, won_amount (what it was won for, on leads won while that was asked | null),
+  quoted_amount (its latest quotations' total, 0 without one),
   won_refused (text | null: why the acting user can't move it to Closed – Won yet, the proposal
   not sent; null once won, while Proposals is off, or once the proposal went),
   creation, modified,
@@ -194,11 +194,8 @@ Quotation = {name, docstatus, tbo_quote_status, transaction_date, valid_till, cu
   allow duplicates, and never the owner's own).
 - `set_stage` to **Closed – Lost** needs `note` (Not Interested, Wrong Number and Small Business need none, §2.16): a lost reason's name, or free text saved as
   "Other" with the text as `tbo_lost_notes`. For any other stage `note` is added as a note.
-- `set_stage` to **Closed – Won** needs `won_amount`, above 0: what the lead was won for, saved
-  as `tbo_won_amount`. It is the lead's won value (`won_value` below, sales targets). Only the move
-  into Closed – Won asks; a won lead saved again isn't asked, and leads won before keep their
-  quotation, deal or Sales Orders' worth. A quotation or proposal accepted wins the lead without
-  asking and takes the latest quotations' total. While Proposals is on it is refused (417) until
+- `set_stage` to **Closed – Won** needs no amount (a `won_amount` an older hub sends is ignored).
+  While Proposals is on it is refused (417) until
   the lead's proposal has gone to the client, sent from here or sent outside the system
   (`lead-pipeline.md` §2.1, *Proposal before Won*); the lead's `won_refused` says so beforehand.
   Closed – Won makes the deal (with the lead pipeline on).
@@ -254,7 +251,7 @@ Overview = {period, from_date, to_date, stages_on (null: now), scope ("own" | "t
 | `contacted` | leads touched in the period: a note, a call or logged activity, an email, a stage change after the first, a follow-up done (the migration note is no touch) |
 | `meetings` | meetings held in the period: a MOM submitted, or the lead entering First / Second / Third Meeting Completed (stage log). A lead moved there by hand or imported has no meeting record, so the MOM alone read 0 |
 | `quotations_sent` | leads a proposal went to in the period, each once: a quotation sent (`tbo_sent_on`), a proposal document sent (`sent_on`), or the lead entering Proposal Sent (stage log) |
-| `won` / `lost` | leads that entered Closed – Won / Closed – Lost in the period (stage log); `won_value` their worth: the amount entered when it was won (`tbo_won_amount`), else the latest quotations' total, else the deal's amount, else its Sales Orders' total; `won_unpriced` counts won leads with none of them |
+| `won` / `lost` | leads that entered Closed – Won / Closed – Lost in the period (stage log); `won_value` their worth: the amount entered on leads won while it was asked (`tbo_won_amount`), else the latest quotations' total, else the deal's amount, else its Sales Orders' total; `won_unpriced` counts won leads with none of them |
 | `stale` | open leads with no touch for `lead_stale_days` (21), counted from creation when never touched |
 | `overdue` | open follow-ups (ToDos) on open leads past their day, now |
 | `hot` | open leads that are Hot or Positive / Interested, now |
@@ -701,7 +698,7 @@ duplicates); only district is new (`lead_pipeline/lead_category.py`, the field i
   (a head may set the product). Anything else needs a System Manager or Sales Manager, and the
   values are checked once before any lead changes: the owner as Assign to allows, the stage a
   known one (`lost_reason` required for Closed – Lost and refused otherwise; Closed – Won and
-  Proposal Sent are refused, since each needs its own won amount or proposal), the source a Lead
+  Proposal Sent are refused, since each needs its own proposal), the source a Lead
   Source, the segment one of the segments. Each lead is then saved on its own (a system save, so
   an empty mandatory field of an old lead does not block it): a lead missing, not writable, or
   refused by its own rules (a stage move it may not make) is rolled back and in `skipped` with the
@@ -1664,6 +1661,8 @@ its days inside; a System Manager gets the Finance month; HR alone does not.
 
 ## Changelog
 
+- **v1.60 (2026-12-27):** `set_stage` to Closed – Won no longer takes `won_amount`; `won_amount` on
+  the lead is only what was entered before.
 - **v1.59 (2026-12-27):** `get_hr_doc` lays out, and `save_hr_doc` takes, a record's photo field
   although the desk hides it (an Employee's `image`, §2.39).
 - **v1.58 (2026-12-27):** `save_joining_details` keeps what a person who accepted an offer filled in

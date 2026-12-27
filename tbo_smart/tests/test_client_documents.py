@@ -1478,7 +1478,7 @@ class TestProposalBeforeWon(ClientDocumentTestCase):
 	here or sent outside the system (docs/lead-pipeline.md §2.1, *Proposal before Won*)."""
 
 	def win(self, lead=None):
-		return hub_leads.set_stage(lead or self.lead, CLOSED_WON, won_amount=50000, acting_user=BDE)
+		return hub_leads.set_stage(lead or self.lead, CLOSED_WON, acting_user=BDE)
 
 	def won_refused(self, lead=None):
 		return hub_leads.get_lead(lead or self.lead, acting_user=BDE)["lead"]["won_refused"]

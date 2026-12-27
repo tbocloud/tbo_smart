@@ -95,7 +95,7 @@ class TestLeadContacts(FrappeTestCase):
 		self.assertEqual(hub.find_company_leads(COMPANY, None, website=SITE, acting_user=OTHER), [])
 
 	def test_the_open_lead_comes_before_a_newer_won_one(self):
-		won = self.company_lead(OWNER, "Won Again", tbo_stage=CLOSED_WON, tbo_won_amount=1000)
+		won = self.company_lead(OWNER, "Won Again", tbo_stage=CLOSED_WON)
 		self.assertEqual([row["name"] for row in self.find(website=SITE)], [self.lead, won])
 		self.assertEqual(self.find(website=SITE, exclude=self.lead)[0]["name"], won)
 
