@@ -22,7 +22,7 @@ from tbo_smart.sales.stages import set_lost_reason, system_save
 from tbo_smart.smart_leads import FOLLOW_UP_TYPE
 
 FIELDS = ("lead_owner", "stage", "lost_reason", "source", "segment", "city", "next_follow_up")
-# each needs something of its own lead: the amount it was won for, the proposal that went
+# each needs something of its own lead: the proposal that went
 ONE_AT_A_TIME = (CLOSED_WON, PROPOSAL_SENT)
 
 

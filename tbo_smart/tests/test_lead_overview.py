@@ -212,15 +212,18 @@ class TestLeadOverview(FrappeTestCase):
 		self.assertIsNone(now["stages_on"])
 		self.assertEqual({row["stage"]: row["count"] for row in now["pipeline"]}[CLOSED_WON], 1)
 
-	def test_the_won_amount_counts_over_the_quotation(self):
+	def test_a_won_lead_counts_its_quotation_or_the_amount_entered_before(self):
 		# the won lead has no quotation, deal or Sales Order: it counts nothing
 		before = hub.get_overview(acting_user=BDE)["totals"]
 		self.assertEqual((before["won"], before["won_value"], before["won_unpriced"]), (1, 0, 1))
 		quoted = hub.get_lead(self.hot, acting_user=BDE)["lead"]["quoted_amount"]
 		self.assertGreater(quoted, 7500)
-		hub.set_stage(self.hot, CLOSED_WON, won_amount=7500, acting_user=BDE)
+		hub.set_stage(self.hot, CLOSED_WON, acting_user=BDE)
 		after = hub.get_overview(acting_user=BDE)["totals"]
-		self.assertEqual((after["won"], after["won_value"], after["won_unpriced"]), (2, 7500, 1))
+		self.assertEqual((after["won"], after["won_value"], after["won_unpriced"]), (2, quoted, 1))
+		# a lead won while the amount was asked keeps it
+		frappe.db.set_value("Lead", self.hot, "tbo_won_amount", 7500)
+		self.assertEqual(hub.get_overview(acting_user=BDE)["totals"]["won_value"], 7500)
 
 	def test_every_number_opens_its_leads(self):
 		def listed(metric, **filters):

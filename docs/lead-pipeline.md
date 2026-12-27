@@ -89,15 +89,13 @@ names them in this one module.
   The mobile `set_lead_status`, the MOM's lead stage and the hub's `set_stage` take a
   `lost_reason`: a lost reason's name is used as it is, free text becomes "Other" with the text
   in the notes (one helper, `sales.stages.set_lost_reason`, also for deals).
-- **Won amount:** a lead moving into Closed – Won must say what it was won for
-  (`tbo_won_amount`, above 0; `LeadStage.require_won_amount`). The mobile `set_lead_status`, the
-  MOM's lead stage and the hub's `set_stage` take a `won_amount`; on the desk the field shows at
-  Closed – Won. It is the lead's won value everywhere a won lead is priced (`LeadOverview.won_values`:
-  the overview, sales targets, the business and proposal-money pages), ahead of the quotations,
-  deal and Sales Orders. A move the system makes (a quotation or proposal accepted,
-  `transitions.set_lead_status`) isn't asked and takes the latest quotations' total. Only entering
-  the stage asks: leads won before keep counting their quotation, deal or Sales Orders, and an
-  import (the CRM cutover) is never asked.
+- **Won amount** (asked from 2026-11-23, removed 2026-12-27 at the owner's request): moving a lead
+  to Closed – Won asks for no amount, on any path. A won lead is priced (`LeadOverview.won_values`:
+  the overview, the business and proposal-money pages) by its latest quotations' total, else its
+  deal, else its Sales Orders; with none of them it is counted as unpriced. The hub's reports and
+  targets count what was invoiced. The amounts entered while it was asked are kept in
+  `tbo_won_amount`, read only and shown only where there is one, and still come first for those
+  leads.
 - **Proposal before Won** (the owner's request of 2026-11-27): while Proposals is on, a person
   moves a lead into Closed – Won only once its proposal has reached the client: a revision of
   its Proposal sent from here (`sent_on` set; viewed, accepted, declined or expired since all

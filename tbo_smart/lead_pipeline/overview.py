@@ -522,8 +522,8 @@ class LeadOverview(PipelineDashboard):
 		return values
 
 	def won_values(self, leads: list[str]) -> dict:
-		"""{lead: what it was won for}: the amount entered when it moved to Closed – Won, else
-		its worth (`lead_values`), for leads won before that was asked."""
+		"""{lead: what it was won for}: its worth (`lead_values`), or the amount
+		entered on leads won while Closed – Won asked for one (until 2026-12-27)."""
 		values = self.lead_values(leads)
 		if not leads:
 			return values
