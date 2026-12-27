@@ -1483,6 +1483,7 @@ record and can be created from its list where the user has create permission.
   template is picked; submitting turns them into the project's tasks). What HRMS may refuse the
   record without and the form doesn't ask is filled in: a claim's expense approver (the
   employee's, else their department's) and an onboarding's holiday list (its company's default).
+  The form always asks a boarding record's template, though HRMS 15 doesn't list that field.
   Returns `{doctype, name, docstatus}`; HRMS's validation messages come back as errors (417).
 - **`act_on_hr_record(doctype, name, action, reason?)`** (POST; `action` approve, reject,
   submit, or `complete` for a submitted Employee Onboarding): Leave Application, Expense Claim

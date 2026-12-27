@@ -38,8 +38,9 @@ class TestHubHr(FrappeTestCase):
 		make_user(HUB, ["System Manager", "Hub Integration"])
 		# without the Employee User Permission ERPNext gives a linked user, which would leave HR
 		# only their own record
-		# HR User too: on HRMS 15 only it reads Job Applicants and Job Offers
-		make_staff(HR_MANAGER, ["HR Manager", "HR User"], create_user_permission=0)
+		# HR User too: on HRMS 15 only it reads Job Applicants and Job Offers; Projects User: whoever
+		# submits an onboarding assigns its Tasks, so must read them
+		make_staff(HR_MANAGER, ["HR Manager", "HR User", "Projects User"], create_user_permission=0)
 		make_staff(HR_USER, ["HR User"], create_user_permission=0)
 		make_staff(SELLER, ["Sales User"])
 		cls.worker = make_staff(WORKER, leave_approver=HR_MANAGER, expense_approver=HR_MANAGER)
@@ -254,6 +255,7 @@ class TestHubHr(FrappeTestCase):
 		_other_applicant, other_offer = make_job_offer("hubhr.otherjoiner@tbosmart.test")
 		# the Job Offer field offers only the applicant's submitted offers
 		form = hr.get_hr_form("Employee Onboarding", acting_user=HR_MANAGER)
+		self.assertIn("employee_onboarding_template", {f["fieldname"] for f in form["fields"]})
 		job_offer = next(f for f in form["fields"] if f["fieldname"] == "job_offer")
 		self.assertEqual(
 			job_offer["link_filters"], {"job_applicant": {"field": "job_applicant"}, "docstatus": 1}

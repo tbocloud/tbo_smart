@@ -4273,6 +4273,8 @@ def make_onboarding_template(title: str = "TBO Smart Hub Onboarding") -> str:
 			{
 				"doctype": "Employee Onboarding Template",
 				"title": title,
+				# HRMS 15 takes the onboarding's company from here
+				"company": erpnext.get_default_company(),
 				"activities": [
 					{"activity_name": "Laptop", "user": "Administrator", "required_for_employee_creation": 1},
 					{"activity_name": "Welcome lunch", "user": "Administrator"},
