@@ -42,7 +42,7 @@ class TestHubHr(FrappeTestCase):
 		make_staff(HR_MANAGER, ["HR Manager", "HR User"], create_user_permission=0)
 		make_staff(HR_USER, ["HR User"], create_user_permission=0)
 		make_staff(SELLER, ["Sales User"])
-		cls.worker = make_staff(WORKER, leave_approver=HR_MANAGER)
+		cls.worker = make_staff(WORKER, leave_approver=HR_MANAGER, expense_approver=HR_MANAGER)
 		cls.leave_type = make_leave_type()
 		make_approved_leave_record(
 			cls.worker,
@@ -183,7 +183,6 @@ class TestHubHr(FrappeTestCase):
 			"Expense Claim",
 			{
 				"employee": self.worker,
-				"expense_approver": HR_MANAGER,
 				"posting_date": str(getdate()),
 				"expenses": [
 					{"expense_type": expense_type, "expense_date": str(getdate()), "amount": 1200},
@@ -193,6 +192,8 @@ class TestHubHr(FrappeTestCase):
 			acting_user=HR_MANAGER,
 		)
 		claim = frappe.get_doc("Expense Claim", made["name"])
+		# the form doesn't ask for the approver HRMS may require: the employee's is taken
+		self.assertEqual(claim.expense_approver, HR_MANAGER)
 		self.assertEqual(claim.total_claimed_amount, 1500)
 		self.assertEqual(claim.total_sanctioned_amount, 1500)
 		if claim.meta.has_field("exchange_rate"):
@@ -278,6 +279,10 @@ class TestHubHr(FrappeTestCase):
 		)
 		onboarding = frappe.get_doc("Employee Onboarding", made["name"])
 		self.assertEqual([a.activity_name for a in onboarding.activities], ["Laptop", "Welcome lunch"])
+		self.assertEqual(
+			onboarding.holiday_list,
+			frappe.db.get_value("Company", onboarding.company, "default_holiday_list"),
+		)
 		self.assertTrue(onboarding.project)
 		self.assertTrue(all(a.task for a in onboarding.activities))
 

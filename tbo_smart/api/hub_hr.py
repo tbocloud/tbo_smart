@@ -123,8 +123,10 @@ SAVE_FILLED = {
 	("Expense Claim", "exchange_rate"): lambda: not multi_currency_claims(),
 }
 # a field fetched from another record that the form asks for all the same while this holds:
-# a claim in another currency needs one, and an employee without a salary currency gives none
+# a claim in another currency needs one, and an employee without a salary currency gives none;
+# HRMS 15 fetches an offer's required designation from an applicant who may have none
 ASKED_FETCHED = {
+	("Job Offer", "designation"): lambda: True,
 	("Expense Claim", "currency"): lambda: multi_currency_claims(),
 }
 # a template whose activities the desk copies into the record as it is picked
@@ -718,7 +720,8 @@ def create_hr_record(
 	"""Create a record from a form's `values` (only its own fields are taken, and its tables'
 	rows: [{field: value}]), submitted too when `submit` and the doctype is submittable; made from `from_doctype` `from_name` when given
 	(MAPPERS), as the desk's Create menu does. A boarding record picks up its template's
-	activities, as the desk's form copies them in. Returns {doctype, name, docstatus}."""
+	activities, as the desk's form copies them in, a claim its approver and an onboarding its
+	holiday list. Returns {doctype, name, docstatus}."""
 	with acting_as(acting_user, HR_ROLES):
 		allow(doctype, CREATE_DOCTYPES | SETUP_DOCTYPES)
 		if not has(doctype):
@@ -734,6 +737,7 @@ def create_hr_record(
 		if named_by_hand(meta):
 			doc.set("__newname", (values.get("__newname") or "").strip())
 		copy_template_activities(doc)
+		fill_from_employee_or_company(doc)
 		doc.insert()
 		if cint(submit) and meta.is_submittable:
 			doc.submit()
@@ -761,6 +765,17 @@ def copy_template_activities(doc) -> None:
 
 	for activity in get_onboarding_details(doc.get(template[0]), template[1]):
 		doc.append("activities", activity)
+
+
+def fill_from_employee_or_company(doc) -> None:
+	"""What HRMS may refuse the record without and the form doesn't ask: a claim's expense approver
+	(the employee's, else their department's) and an onboarding's holiday list (its company's)."""
+	if doc.doctype == "Expense Claim" and doc.employee and not doc.expense_approver:
+		from hrms.api import get_expense_approval_details
+
+		doc.expense_approver = get_expense_approval_details(doc.employee).get("expense_approver")
+	elif doc.doctype == "Employee Onboarding" and doc.company and not doc.holiday_list:
+		doc.holiday_list = frappe.get_cached_value("Company", doc.company, "default_holiday_list")
 
 
 @frappe.whitelist(methods=["POST"])
