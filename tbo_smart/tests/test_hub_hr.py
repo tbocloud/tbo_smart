@@ -2,6 +2,7 @@ import base64
 from unittest.mock import patch
 
 import frappe
+from frappe.permissions import reset_perms, update_permission_property
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate
 
@@ -17,6 +18,7 @@ from tbo_smart.test_utils import (
 	make_job_offer,
 	make_leave_type,
 	make_onboarding_template,
+	make_pdf_bytes,
 	make_staff,
 	make_user,
 )
@@ -36,7 +38,8 @@ class TestHubHr(FrappeTestCase):
 		make_user(HUB, ["System Manager", "Hub Integration"])
 		# without the Employee User Permission ERPNext gives a linked user, which would leave HR
 		# only their own record
-		make_staff(HR_MANAGER, ["HR Manager"], create_user_permission=0)
+		# HR User too: on HRMS 15 only it reads Job Applicants and Job Offers
+		make_staff(HR_MANAGER, ["HR Manager", "HR User"], create_user_permission=0)
 		make_staff(HR_USER, ["HR User"], create_user_permission=0)
 		make_staff(SELLER, ["Sales User"])
 		cls.worker = make_staff(WORKER, leave_approver=HR_MANAGER)
@@ -180,6 +183,7 @@ class TestHubHr(FrappeTestCase):
 			"Expense Claim",
 			{
 				"employee": self.worker,
+				"expense_approver": HR_MANAGER,
 				"posting_date": str(getdate()),
 				"expenses": [
 					{"expense_type": expense_type, "expense_date": str(getdate()), "amount": 1200},
@@ -228,9 +232,12 @@ class TestHubHr(FrappeTestCase):
 
 	def test_a_list_filters_on_its_columns_and_searches(self):
 		everything = hr.get_hr_list("Leave Application", acting_user=HR_MANAGER)["rows"]
-		mine = hr.get_hr_list("Leave Application", {"employee": self.worker}, acting_user=HR_MANAGER)
+		# the employee's name is a column on every HRMS; the employee itself only on newer ones
+		name = frappe.db.get_value("Employee", self.worker, "employee_name")
+		mine = hr.get_hr_list("Leave Application", {"employee_name": name}, acting_user=HR_MANAGER)
 		self.assertTrue(mine["rows"])
-		self.assertTrue(all(r.employee == self.worker for r in mine["rows"]))
+		theirs = frappe.get_all("Leave Application", {"employee": self.worker}, pluck="name")
+		self.assertEqual({r.name for r in mine["rows"]}, set(theirs))
 		self.assertLessEqual(len(mine["rows"]), len(everything))
 		# a field the list doesn't show is no filter, so private text can't be probed
 		probed = hr.get_hr_list(
@@ -410,6 +417,12 @@ class TestHubHr(FrappeTestCase):
 		self.assertEqual((saved.ctc, saved.cell_number), (50000, "9876543210"))
 
 	def test_create_change_submit_cancel_and_amend_from_the_record_page(self):
+		# HRMS 15 lets no role amend an Attendance
+		frappe.set_user("Administrator")
+		update_permission_property("Attendance", "HR Manager", 0, "amend", 1)
+		self.addCleanup(frappe.clear_cache, doctype="Attendance")
+		self.addCleanup(reset_perms, "Attendance")
+		frappe.set_user(HUB)
 		page = hr.get_hr_doc("Attendance", acting_user=HR_MANAGER)
 		self.assertTrue(page["doc"]["__islocal"])
 		self.assertTrue(page["permissions"]["save"])
@@ -449,7 +462,7 @@ class TestHubHr(FrappeTestCase):
 		self.assertFalse(frappe.db.exists("Attendance", name))
 
 	def test_files_go_on_the_record_and_come_back_to_hr(self):
-		content = b"%PDF-1.4 hub record"
+		content = make_pdf_bytes()
 		made = hr.attach_hr_file(
 			"Employee",
 			"offer.pdf",

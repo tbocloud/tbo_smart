@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import erpnext
 import frappe
 from frappe.tests.utils import FrappeTestCase
@@ -166,6 +168,8 @@ class TestMicrosoft365(FrappeTestCase):
 		graph.sleep.assert_any_call(3)
 
 		frappe.cache.delete_keys("tbo_m365_token")
+		# made again: the employee has an account now
+		self.employee = make_m365_employee(NEW_HIRE, "Jane", "Doe Smith", department=self.department)
 		graph = FakeGraph(assign_statuses=[400])
 		self.create(graph)
 		graph.expire = True
@@ -185,10 +189,11 @@ class TestMicrosoft365(FrappeTestCase):
 		self.assertEqual(graph.tokens, 1)
 
 	def test_only_hr_manager_creates(self):
-		with self.assertRaises(frappe.PermissionError):
-			self.create(FakeGraph(), user=HR_USER)
-		with self.assertRaises(frappe.PermissionError):
-			self.create(FakeGraph(), user=ADMIN)
+		# frappe.only_for lets everyone through while in_test is set
+		with patch.dict(frappe.local.flags, {"in_test": False}):
+			for user in (HR_USER, ADMIN):
+				with self.subTest(user=user), self.assertRaises(frappe.PermissionError):
+					self.create(FakeGraph(), user=user)
 
 	def test_who_sees_what(self):
 		frappe.set_user(HR)

@@ -97,7 +97,9 @@ def make_staff(email: str, roles: list[str] | tuple = (), **employee_fields) -> 
 
 
 def ensure_company_holiday_list() -> str:
-	"""Give the default company a holiday list for this year (one holiday, no weekly offs)."""
+	"""Give the default company a holiday list for this year (one holiday, no weekly offs). The
+	holiday is the year's first day: tests ask for leave some days ahead, and a holiday later in
+	the year failed them whenever the run fell just before it."""
 	company = erpnext.get_default_company()
 	if not frappe.db.exists("Holiday List", TEST_HOLIDAY_LIST):
 		frappe.get_doc(
@@ -106,7 +108,7 @@ def ensure_company_holiday_list() -> str:
 				"holiday_list_name": TEST_HOLIDAY_LIST,
 				"from_date": get_year_start(getdate()),
 				"to_date": get_year_ending(getdate()),
-				"holidays": [{"holiday_date": get_year_ending(getdate()), "description": "Year end"}],
+				"holidays": [{"holiday_date": get_year_start(getdate()), "description": "New year"}],
 			}
 		).insert(ignore_permissions=True)
 	frappe.db.set_value("Company", company, "default_holiday_list", TEST_HOLIDAY_LIST)
@@ -848,7 +850,8 @@ def make_quotation_item(item_code: str = QUOTATION_TEST_ITEM, uom: str = "Nos") 
 def make_quotation(rate: float = 1000, qty: float = 1, discount: float = 0, commission: float = 0):
 	"""A draft Quotation for the test customer and item, inserted as the session user so the
 	adjustment control judges that user. `discount` is the additional discount %, `commission`
-	the Commission %. Returns the Document."""
+	the Commission %. The price list rate is `rate`: ERPNext saves the first rate an item is quoted
+	at as its Item Price, so another test's rate would count as a discount. Returns the Document."""
 	customer = frappe.db.get_value("Customer", {"customer_name": QUOTATION_TEST_CUSTOMER}, "name")
 	quotation = frappe.get_doc(
 		{
@@ -860,7 +863,9 @@ def make_quotation(rate: float = 1000, qty: float = 1, discount: float = 0, comm
 			"valid_till": add_days(nowdate(), 30),
 			"additional_discount_percentage": discount,
 			"tbo_commission_rate": commission,
-			"items": [{"item_code": make_quotation_item(), "qty": qty, "rate": rate}],
+			"items": [
+				{"item_code": make_quotation_item(), "qty": qty, "rate": rate, "price_list_rate": rate}
+			],
 		}
 	)
 	quotation.insert(ignore_permissions=True)
@@ -1560,8 +1565,8 @@ def disable_lead_quotations() -> None:
 
 
 def delete_lead_quotations(leads: list[str] | tuple) -> None:
-	"""Cancel and delete the quotations and sales orders of these leads (with the receipts against
-	the orders), and commit."""
+	"""Cancel and delete the quotations and sales orders of these leads (with the orders' invoices
+	and the receipts against either), and commit."""
 	if not leads:
 		return
 	quotations = frappe.get_all("Quotation", filters={"tbo_lead": ("in", list(leads))}, pluck="name")
@@ -1570,32 +1575,32 @@ def delete_lead_quotations(leads: list[str] | tuple) -> None:
 	for order in frappe.get_all(
 		"Sales Order Item", filters={"prevdoc_docname": ("in", quotations)}, pluck="parent", distinct=True
 	):
+		invoices = frappe.get_all(
+			"Sales Invoice Item", filters={"sales_order": order}, pluck="parent", distinct=True
+		)
 		for entry in frappe.get_all(
 			"Payment Entry Reference",
-			filters={
-				"reference_doctype": "Sales Order",
-				"reference_name": order,
-				"parenttype": "Payment Entry",
-			},
+			filters={"reference_name": ("in", [order, *invoices]), "parenttype": "Payment Entry"},
 			pluck="parent",
 			distinct=True,
 		):
-			receipt = frappe.get_doc("Payment Entry", entry)
-			if receipt.docstatus == 1:
-				receipt.cancel()
-			frappe.delete_doc("Payment Entry", entry, force=True, ignore_permissions=True)
-		doc = frappe.get_doc("Sales Order", order)
-		if doc.docstatus == 1:
-			doc.cancel()
-		frappe.delete_doc("Sales Order", order, force=True, ignore_permissions=True)
+			cancel_and_delete("Payment Entry", entry)
+		for invoice in invoices:
+			cancel_and_delete("Sales Invoice", invoice)
+		cancel_and_delete("Sales Order", order)
 	for name in quotations:
-		doc = frappe.get_doc("Quotation", name)
-		if doc.docstatus == 1:
-			doc.cancel()
-		frappe.delete_doc("Quotation", name, force=True, ignore_permissions=True)
+		cancel_and_delete("Quotation", name)
 	frappe.db.delete("TBO Quotation Adjustment", {"quotation": ("in", quotations)})
 	frappe.db.delete("File", {"attached_to_doctype": "Lead", "attached_to_name": ("in", list(leads))})
 	frappe.db.commit()  # nosemgrep
+
+
+def cancel_and_delete(doctype: str, name: str) -> None:
+	"""Delete a document, cancelling it first when it is submitted."""
+	doc = frappe.get_doc(doctype, name)
+	if doc.docstatus == 1:
+		doc.cancel()
+	frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
 
 
 def make_payment_terms_template(name: str, terms: list[tuple[str, float, int]]) -> str:
@@ -4287,16 +4292,16 @@ TEST_M365_SKU_ID = "3b555118-da6a-4418-894f-7df1e2096870"
 def enable_microsoft365(**values) -> None:
 	"""Microsoft 365 accounts on with a test app registration (teambackoffice.com, IN) and no
 	cached Graph token; `values` override any setting."""
-	set_smart_lead_settings(
-		enable_m365_accounts=1,
-		m365_tenant_id=TEST_M365_TENANT,
-		m365_client_id=TEST_M365_CLIENT,
-		m365_domain="teambackoffice.com",
-		m365_usage_location="IN",
-		m365_company=None,
-		m365_secret_expires_on=None,
-		**values,
-	)
+	settings = {
+		"enable_m365_accounts": 1,
+		"m365_tenant_id": TEST_M365_TENANT,
+		"m365_client_id": TEST_M365_CLIENT,
+		"m365_domain": "teambackoffice.com",
+		"m365_usage_location": "IN",
+		"m365_company": None,
+		"m365_secret_expires_on": None,
+	}
+	set_smart_lead_settings(**{**settings, **values})
 	store_settings_secret("m365_client_secret", "test-m365-secret")
 	frappe.cache.delete_keys("tbo_m365_token")
 
