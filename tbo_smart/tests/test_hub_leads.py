@@ -111,6 +111,26 @@ class TestHubLeads(FrappeTestCase):
 			frappe.db.set_value("ToDo", task, "status", "Closed")
 		self.assertEqual(assigned(), [])
 
+	def test_assigned_to_keeps_the_leads_assigned_to_that_person_while_it_is_open(self):
+		def assigned(acting_user=BDE2, **params):
+			answer = hub.list_leads(assigned_to=BDE, acting_user=acting_user, **params)
+			self.assertEqual(answer["total"], len(answer["rows"]))
+			return [row["name"] for row in answer["rows"]]
+
+		self.assertTrue(hub.get_options(acting_user=BDE2)["can_filter_assigned_to"])
+		self.assertEqual(assigned(), [])
+		frappe.set_user("Administrator")
+		task = make_lead_task(self.theirs, today(), BDE)
+		make_lead_task(self.mine, today(), BDE)
+		frappe.set_user(HUB)
+		# only what the acting user may see: not BDE's own lead
+		self.assertEqual(assigned(), [self.theirs])
+		self.assertEqual(assigned(view="follow_up"), [self.theirs])
+		# together with the owner filter
+		self.assertEqual(assigned(acting_user=BDE, owner=BDE), [self.mine])
+		frappe.db.set_value("ToDo", task, "status", "Closed")
+		self.assertEqual(assigned(), [])
+
 	def test_my_leads_lists_what_they_collected_through_the_lead_bank_and_only_reads_it(self):
 		# the Lead Bank inserts as the integration user and gives the lead to someone else
 		frappe.set_user("Administrator")

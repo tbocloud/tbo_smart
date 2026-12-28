@@ -304,7 +304,8 @@ def get_options(acting_user: str | None = None) -> dict:
 	"""Pick lists for the lead page: stages (in pipeline order), sources, segments, owners (the
 	sales users), territories, industries, `can_find_prospects` and `prospecting` (providers, default
 	department and limits, for those who may find prospects), `outreach` (Outreach is on), `departments` (the active lead departments:
-	{name, lead_type, is_active, is_head, is_member} for the acting user) and `lead_types`."""
+	{name, lead_type, is_active, is_head, is_member} for the acting user) and `lead_types`.
+	`can_filter_assigned_to`: list_leads takes `assigned_to` (an older site ignores it)."""
 	with acting_as(acting_user):
 		prospecting = prospect_runs.options()
 		return {
@@ -318,6 +319,7 @@ def get_options(acting_user: str | None = None) -> dict:
 			**lead_category.get_options(),
 			# MyOperator click-to-call for the acting user (docs/telephony-myoperator.md)
 			"can_call": can_call(),
+			"can_filter_assigned_to": True,
 			# the Business overview is for System Manager and the TBO Management role only
 			"can_view_business": can_view_business(),
 			# Find prospects (docs/prospecting.md): managers and department heads, while it is on
@@ -360,6 +362,7 @@ def list_leads(
 	due_from: str | None = None,
 	due_to: str | None = None,
 	handed_over: bool | int | str = False,
+	assigned_to: str | None = None,
 	acting_user: str | None = None,
 ) -> dict:
 	"""The leads the acting user may see, newest change first: {rows, total}. `view`: all, mine
@@ -380,7 +383,9 @@ def list_leads(
 	GET) and keep the leads with any of them; `last_call_result` does the same for the outcome of
 	the lead's last call (Connected, Not answered, Busy, Call back, Not interested, Wrong number);
 	`last_reply_class` the same for the class of its last email reply (Interested, Question, …).
-	`handed_over` keeps the leads handed over from another department (sales.handover)."""
+	`handed_over` keeps the leads handed over from another department (sales.handover).
+	`assigned_to` (a user) keeps the leads assigned to them now, whoever owns them: the ones
+	whose row names them in `assigned_to`."""
 	if view not in VIEWS:
 		frappe.throw(_("view must be one of {0}.").format(", ".join(VIEWS)))
 	start = max(cint(start), 0)
@@ -414,6 +419,8 @@ def list_leads(
 			filters["name"] = ("in", within(filters, created_by(user)) or [""])
 		if cint(mine) or view == "mine":
 			filters["name"] = ("in", within(filters, my_leads(user)) or [""])
+		if assigned_to:
+			filters["name"] = ("in", within(filters, assigned_leads(assigned_to)) or [""])
 		if view == "called":
 			filters["tbo_last_call_on"] = called_between(from_date, to_date) if not metric else ("is", "set")
 			order_by = "tbo_last_call_on desc"
