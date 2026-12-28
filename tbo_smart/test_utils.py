@@ -4262,6 +4262,46 @@ def make_interview(applicant: str, kind: str = "TBO Smart Hub Round") -> str:
 	)
 
 
+def make_interview_feedback(interview: str, interviewer: str) -> str:
+	"""Submitted feedback of `interviewer` (a User) on an interview, which is moved to today, as
+	HRMS takes none before the day."""
+	doc = frappe.get_doc("Interview", interview)
+	doc.append("interview_details", {"interviewer": interviewer})
+	doc.save(ignore_permissions=True)
+	doc.db_set("scheduled_on", nowdate())
+	round_field = "interview_type" if doc.meta.has_field("interview_type") else "interview_round"
+	feedback = frappe.get_doc(
+		{
+			"doctype": "Interview Feedback",
+			"interview": interview,
+			round_field: doc.get(round_field),
+			"job_applicant": doc.job_applicant,
+			"interviewer": interviewer,
+			"result": "Cleared",
+			"skill_assessment": [{"skill": "TBO Smart Hub Skill", "rating": 0.8}],
+		}
+	).insert(ignore_permissions=True)
+	feedback.submit()
+	return feedback.name
+
+
+def make_job_opening(title: str) -> str:
+	"""An open Job Opening of the default company."""
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Job Opening",
+				"job_title": title,
+				"designation": make_designation(),
+				"company": erpnext.get_default_company(),
+				"status": "Open",
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
 def make_onboarding_template(title: str = "TBO Smart Hub Onboarding") -> str:
 	"""An Employee Onboarding Template with two activities, the first needed before the
 	employee is created."""

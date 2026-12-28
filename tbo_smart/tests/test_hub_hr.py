@@ -15,7 +15,9 @@ from tbo_smart.test_utils import (
 	make_designation,
 	make_expense_claim_type,
 	make_interview,
+	make_interview_feedback,
 	make_job_offer,
+	make_job_opening,
 	make_leave_type,
 	make_onboarding_template,
 	make_pdf_bytes,
@@ -28,6 +30,20 @@ HR_MANAGER = "hubhr.hrmanager@tbosmart.test"
 HR_USER = "hubhr.hruser@tbosmart.test"
 WORKER = "hubhr.worker@tbosmart.test"
 SELLER = "hubhr.seller@tbosmart.test"
+# what someone who accepted an offer fills in about themselves
+JOINING_DETAILS = {
+	"first_name": "Asha",
+	"last_name": "Rao",
+	"gender": "Female",
+	"date_of_birth": "1998-04-12",
+	"cell_number": "+91 9800000000",
+	"current_address": "12 Lake Road",
+	"permanent_address": "12 Lake Road",
+	"person_to_be_contacted": "Ravi Rao",
+	"relation": "Father",
+	"emergency_phone_number": "+91 9800000001",
+	"bank_ac_no": "000123",
+}
 
 
 class TestHubHr(FrappeTestCase):
@@ -343,20 +359,7 @@ class TestHubHr(FrappeTestCase):
 			hr.get_hr_doc("Employee", None, "Job Offer", offer, acting_user=HR_USER)
 
 	def test_an_employee_starts_with_what_the_person_filled_in(self):
-		details = {
-			"first_name": "Asha",
-			"last_name": "Rao",
-			"gender": "Female",
-			"date_of_birth": "1998-04-12",
-			"cell_number": "+91 9800000000",
-			"current_address": "12 Lake Road",
-			"permanent_address": "12 Lake Road",
-			"person_to_be_contacted": "Ravi Rao",
-			"relation": "Father",
-			"emergency_phone_number": "+91 9800000001",
-			"bank_ac_no": "000123",
-			"status": "Left",
-		}
+		details = {**JOINING_DETAILS, "status": "Left"}
 		_applicant, offer = make_job_offer("hubhr.joining@tbosmart.test")
 		with self.assertRaises(frappe.PermissionError):
 			hr.save_joining_details(offer, details, acting_user=SELLER)
@@ -467,6 +470,113 @@ class TestHubHr(FrappeTestCase):
 		gone = hr.act_on_hr_doc("Attendance", name, "delete", acting_user=HR_MANAGER)
 		self.assertTrue(gone["deleted"])
 		self.assertFalse(frappe.db.exists("Attendance", name))
+
+	def hired_for(self, title, email):
+		"""An opening with one applicant: an interview with feedback, a submitted offer with the
+		person's details, and a CV: ({doctype: name}, the CV's File)."""
+		frappe.set_user("Administrator")
+		opening = make_job_opening(title)
+		applicant, offer = make_job_offer(email)
+		frappe.db.set_value("Job Applicant", applicant, "job_title", opening)
+		interview = make_interview(applicant)
+		feedback = make_interview_feedback(interview, HR_MANAGER)
+		frappe.set_user(HUB)
+		hr.save_joining_details(offer, JOINING_DETAILS, acting_user=HR_MANAGER)
+		file_url = hr.attach_hr_file(
+			"Job Applicant",
+			"cv.pdf",
+			base64.b64encode(make_pdf_bytes()).decode(),
+			name=applicant,
+			acting_user=HR_MANAGER,
+		)["file_url"]
+		records = {
+			"Job Opening": opening,
+			"Job Applicant": applicant,
+			"Interview": interview,
+			"Interview Feedback": feedback,
+			"Job Offer": offer,
+			"TBO Joining Details": offer,
+		}
+		return records, frappe.db.get_value("File", {"file_url": file_url, "attached_to_name": applicant})
+
+	def left(self, records):
+		return {kind for kind, name in records.items() if frappe.db.exists(kind, name)}
+
+	def test_an_applicant_is_deleted_with_what_was_made_while_hiring(self):
+		records, cv = self.hired_for("Delete applicant role", "hubhr.delapplicant@tbosmart.test")
+		applicant = records["Job Applicant"]
+		plan = hr.get_hr_delete_plan("Job Applicant", applicant, acting_user=HR_MANAGER)
+		listed = {group["doctype"]: [row["name"] for row in group["rows"]] for group in plan["groups"]}
+		expected = {kind: [name] for kind, name in records.items() if kind != "Job Opening"}
+		self.assertEqual(listed, {**expected, "File": [cv]})
+		self.assertIsNone(plan["blocked"])
+		# each says whose it is
+		person = frappe.db.get_value("Job Applicant", applicant, "applicant_name")
+		for group in plan["groups"]:
+			if group["doctype"] != "File":
+				self.assertTrue(group["rows"][0]["label"].startswith(person), group)
+
+		done = hr.act_on_hr_doc(
+			"Job Applicant", applicant, "delete", plan_key=plan["key"], acting_user=HR_MANAGER
+		)
+		self.assertEqual(done["records"], listed)
+		self.assertEqual(self.left(records), {"Job Opening"})
+		self.assertFalse(frappe.db.exists("File", cv))
+
+	def test_an_opening_is_deleted_with_its_applicants(self):
+		records, _cv = self.hired_for("Delete opening role", "hubhr.delopening@tbosmart.test")
+		opening = records["Job Opening"]
+		plan = hr.get_hr_delete_plan("Job Opening", opening, acting_user=HR_MANAGER)
+		self.assertEqual(plan["title"], "Delete opening role")
+
+		# someone applies after HR read the list
+		late, _offer = make_job_offer("hubhr.dellate@tbosmart.test", submit=False)
+		frappe.db.set_value("Job Applicant", late, "job_title", opening)
+		with self.assertRaises(frappe.ValidationError):
+			hr.act_on_hr_doc("Job Opening", opening, "delete", plan_key=plan["key"], acting_user=HR_MANAGER)
+		self.assertEqual(self.left(records), set(records))
+
+		plan = hr.get_hr_delete_plan("Job Opening", opening, acting_user=HR_MANAGER)
+		hr.act_on_hr_doc("Job Opening", opening, "delete", plan_key=plan["key"], acting_user=HR_MANAGER)
+		self.assertEqual(self.left({**records, "Job Applicant": late}), set())
+
+	def test_a_refused_part_keeps_everything(self):
+		records, cv = self.hired_for("Delete refused role", "hubhr.delrefused@tbosmart.test")
+		opening = records["Job Opening"]
+		# an interview for this opening of someone who applied for another
+		other, _offer = make_job_offer("hubhr.delother@tbosmart.test", submit=False)
+		frappe.db.set_value("Interview", make_interview(other), "job_opening", opening)
+		plan = hr.get_hr_delete_plan("Job Opening", opening, acting_user=HR_MANAGER)
+		frappe.db.savepoint("before_delete")
+		with self.assertRaises(frappe.LinkExistsError):
+			hr.act_on_hr_doc("Job Opening", opening, "delete", plan_key=plan["key"], acting_user=HR_MANAGER)
+		# what the request does when it fails
+		frappe.db.rollback(save_point="before_delete")
+		self.assertEqual(self.left(records), set(records))
+		self.assertEqual(
+			frappe.db.get_value("File", cv, "attached_to_name"), records["Job Applicant"], "the CV stays"
+		)
+		hr.get_hr_file(frappe.db.get_value("File", cv, "file_url"), acting_user=HR_MANAGER)
+
+	def test_a_hired_applicant_is_kept(self):
+		records, _cv = self.hired_for("Delete hired role", "hubhr.delhired@tbosmart.test")
+		applicant = records["Job Applicant"]
+		frappe.db.set_value("Employee", self.worker, "job_applicant", applicant)
+		for doctype in ("Job Applicant", "Job Opening"):
+			plan = hr.get_hr_delete_plan(doctype, records[doctype], acting_user=HR_MANAGER)
+			self.assertIn(self.worker, plan["blocked"])
+			with self.assertRaises(frappe.ValidationError):
+				hr.act_on_hr_doc(
+					doctype, records[doctype], "delete", plan_key=plan["key"], acting_user=HR_MANAGER
+				)
+		self.assertEqual(self.left(records), set(records))
+
+	def test_only_who_may_delete_sees_what_would_go(self):
+		records, _cv = self.hired_for("Delete forbidden role", "hubhr.delforbidden@tbosmart.test")
+		with self.assertRaises(frappe.PermissionError):
+			hr.get_hr_delete_plan("Job Applicant", records["Job Applicant"], acting_user=SELLER)
+		with self.assertRaises(frappe.PermissionError):
+			hr.get_hr_delete_plan("Employee", self.worker, acting_user=HR_MANAGER)
 
 	def test_files_go_on_the_record_and_come_back_to_hr(self):
 		content = make_pdf_bytes()

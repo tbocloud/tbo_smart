@@ -23,6 +23,7 @@ from frappe.utils import cint, now_datetime
 from tbo_smart.api.hub_leads import acting_as
 from tbo_smart.api.hub_reports import HR_ROLES, MAX_ROWS, SALARY_ROLES, has, parse_list
 from tbo_smart.api.mobile.manager import decide_approval, pick_workflow_action
+from tbo_smart.hiring_delete import HIRING_ROOTS, delete_plan, delete_with_records
 from tbo_smart.interviews import move_interview
 from tbo_smart.lead_pipeline.lead_files import MAX_FILE_BYTES, TYPES
 from tbo_smart.sales import company_scope
@@ -1212,19 +1213,24 @@ def act_on_hr_doc(
 	name: str,
 	action: str,
 	workflow_action: str | None = None,
+	plan_key: str | None = None,
 	acting_user: str | None = None,
 ) -> dict:
 	"""cancel a submitted record, delete one, run one of its `workflow_action`s, or amend a
 	cancelled one: record() of the record after (amend: of the new, unsaved amendment, which
-	save_hr_doc saves); delete: {doctype, name, deleted: true}."""
+	save_hr_doc saves); delete: {doctype, name, deleted: true}, and with the `plan_key` of
+	get_hr_delete_plan everything on that plan goes too, named in `records`."""
 	with acting_as(acting_user, HR_ROLES):
 		allow(doctype, RECORD_DOCTYPES)
 		if action not in DOC_ACTIONS:
 			frappe.throw(_("Action must be cancel, amend, delete or workflow."))
 		doc = frappe.get_doc(doctype, name)
 		if action == "delete":
+			gone = {"doctype": doctype, "name": name, "deleted": True}
+			if plan_key and doctype in HIRING_ROOTS:
+				return {**gone, "records": delete_with_records(doctype, name, plan_key)}
 			frappe.delete_doc(doctype, name)
-			return {"doctype": doctype, "name": name, "deleted": True}
+			return gone
 		if action == "amend":
 			if doc.docstatus != 2:
 				frappe.throw(_("Only a cancelled {0} can be amended.").format(_(doctype)))
@@ -1241,6 +1247,14 @@ def act_on_hr_doc(
 				frappe.throw(_("Say which workflow action to apply."))
 			apply_workflow(doc, workflow_action)
 		return record(frappe.get_doc(doctype, name))
+
+
+@frappe.whitelist()
+def get_hr_delete_plan(doctype: str, name: str, acting_user: str | None = None) -> dict:
+	"""What deleting a Job Applicant or Job Opening takes with it (hiring_delete.delete_plan)."""
+	with acting_as(acting_user, HR_ROLES):
+		allow(doctype, HIRING_ROOTS)
+		return delete_plan(doctype, name)
 
 
 @frappe.whitelist()
