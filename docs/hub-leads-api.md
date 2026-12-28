@@ -1523,10 +1523,23 @@ record and can be created from its list where the user has create permission.
   is mapped when `from_doctype` is given, named from `__newname` for a doctype named by hand,
   amends its cancelled `amended_from` with amend permission, and takes a boarding template's
   activities. Returns `get_hr_doc`'s answer for the saved record.
-- **`act_on_hr_doc(doctype, name, action, workflow_action?)`** (POST): `cancel` a submitted
+- **`act_on_hr_doc(doctype, name, action, workflow_action?, plan_key?)`** (POST): `cancel` a submitted
   record, `delete` one (`{doctype, name, deleted: true}`), apply its workflow's
   `workflow_action` (`workflow`), or `amend` a cancelled one (the new, unsaved amendment, which
-  `save_hr_doc` saves); else `get_hr_doc`'s answer for the record after.
+  `save_hr_doc` saves); else `get_hr_doc`'s answer for the record after. `delete` with the
+  `plan_key` of `get_hr_delete_plan` deletes everything on that plan and names it in `records`
+  (`{doctype: [name]}`); without one, only the record, refused while others link to it.
+- **`get_hr_delete_plan(doctype, name)`** (GET; a Job Applicant or a Job Opening the user may
+  delete; `tbo_smart/hiring_delete.py`): what goes with it, `{title, groups: [{doctype, rows:
+  [{name, label}]}], blocked, key}`: an opening's applicants, and each applicant's Interviews,
+  Interview Feedback, Job Offers, TBO Joining Details and the Files attached to any of these.
+  `blocked` says why it can't be deleted: an Employee was made from one of the applicants, or it
+  is more than 500 records (`MAX_RECORDS`). `key` stands for the records listed: the delete is
+  refused when they have changed. Everything is deleted in one request, submitted records
+  cancelled first, so any refusal (another record linked, no permission) deletes nothing. The
+  user's own permissions apply, but for Interview Feedback, which HRMS lets only interviewers
+  delete and which goes with its interview. Files are deleted from the disk only once the rest is
+  committed (Frappe 15 would remove them at once).
 - **`get_hr_link_values(doctype, name, fields)`** (GET; `fields` a JSON list): `{field: value}`
   of a linked record the user may read, for a record page's fields fetched from it
   (`fetch_from`); only fields they may read there (pay details as above).
@@ -1673,6 +1686,8 @@ named company's when the call names one; HR alone does not.
 
 ## Changelog
 
+- **v1.64 (2026-12-28):** `get_hr_delete_plan`, and `act_on_hr_doc`'s `plan_key`: a Job Applicant
+  or a Job Opening is deleted with all that was made while hiring, or not at all (§2.39).
 - **v1.63 (2026-12-28):** `list_leads` takes `assigned_to` (a user) and keeps the leads assigned to
   them now, by an open ToDo as in a row's `assigned_to`; `get_options` says so with
   `can_filter_assigned_to`.

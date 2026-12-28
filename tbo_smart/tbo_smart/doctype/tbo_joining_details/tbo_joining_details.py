@@ -48,5 +48,6 @@ class TBOJoiningDetails(Document):
 
 
 def delete_with_offer(offer, method=None):
-	"""Job Offer on_trash: HRMS may give the number to the next offer, someone else's."""
-	frappe.delete_doc_if_exists("TBO Joining Details", offer.name)
+	"""Job Offer on_trash: HRMS may give the number to the next offer, someone else's.
+	Whoever may delete the offer may: on HRMS 15 that is HR User, who can't delete these alone."""
+	frappe.delete_doc("TBO Joining Details", offer.name, ignore_permissions=True)
