@@ -87,7 +87,7 @@
 {%- endmacro -%}
 {%- macro payment_steps(steps, total) -%}
 <table class="paycols" role="presentation"><tr>
-	{%- for step in steps %}<td style="width: {{ [step.width, 100 / (steps | length) * 0.6] | max }}%"><div class="band {{ step.tone }}">{{ (step.amount or step.share) | e }}</div><div class="what"><span class="no">{{ step.number }} · {{ step.share }}</span><span class="label">{{ step.label | e }}</span></div></td>{% endfor %}
+	{%- for step in steps %}<td style="width: {{ 100 / (steps | length) }}%"><div class="band {{ step.tone }}">{{ (step.amount or step.share) | e }}</div><div class="what"><span class="no">{{ step.number }} · {{ step.share }}</span><span class="label">{{ step.label | e }}</span></div></td>{% endfor %}
 </tr></table>
 {%- if total %}<p class="paytotal"><span>{{ _("Total") }}</span> {{ total | e }}</p>{% endif %}
 {%- endmacro -%}

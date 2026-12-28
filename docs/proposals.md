@@ -371,6 +371,10 @@ The owner's request of 2026-12-26: a proposal to a client abroad is priced in th
   sections are built again. The caller sends typed scoping prices already converted.
 - **Tax isn't changed** with it: whether an export is taxed is the salesperson's or accounts'
   choice (§4.1b).
+- **Riyals are written "SAR"** on the client's page and in the PDF, not with the riyal sign
+  (U+20C1) or the Arabic letters set on the Currency: the bundled font has neither, and the PDF
+  printed a box (Dec 2026). `riyals_by_code` does it on the whole of `page_context`, so amounts
+  already saved in a section's text are covered too.
 - Currencies other than rupees are grouped in thousands (`builder.money`) on a site that groups in
   lakhs.
 
@@ -562,7 +566,8 @@ the same):
   as a bar against the largest; a "n modules · d days of effort" line above the cards; when the
   modules span more than one app (`builder.app_groups`), the cards grouped and each labelled
   (ERPNext or Modules, Mobile app, Website).
-- **Payment Terms** (`milestones`): a column per milestone, its width by its share, the amount
+- **Payment Terms** (`milestones`): a column per milestone, all the same width (by share, a 10%
+  column was too narrow for "SAR 3,153.50"), the amount
   (else the share) in a band, darkest first, then "01 · 50%" and its label; the grand total
   under them (`milestones_total`); the table hidden. Only when every share is above 0 and they
   add up to 100%.

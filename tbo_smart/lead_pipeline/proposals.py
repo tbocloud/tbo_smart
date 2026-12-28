@@ -1716,7 +1716,7 @@ def page_context(doc, preview: bool = False, pdf: bool = False) -> dict:
 	letter_head = media.letter_head_context(doc, pdf)
 	logo = get_url(company.company_logo) if (company.company_logo or "").startswith("/files/") else None
 	cover = next((row for row in doc.sections if row.section_type == "Cover" and cint(row.enabled)), None)
-	return {
+	context = {
 		"title": doc.title,
 		"theme": "ivory",
 		"client": client_name(doc),
@@ -1775,6 +1775,25 @@ def page_context(doc, preview: bool = False, pdf: bool = False) -> dict:
 		},
 		"token": doc.public_token,
 	}
+	return riyals_by_code(context, riyal_sign())
+
+
+def riyal_sign() -> re.Pattern:
+	"""The riyal's sign, U+20C1 or the Arabic letters its Currency has: neither is in the bundled
+	font, and the PDF printed a box."""
+	symbol = frappe.db.get_value("Currency", "SAR", "symbol") or ""
+	signs = {"\u20c1"} if symbol.isascii() else {"\u20c1", symbol}
+	return re.compile(rf"(?:{'|'.join(map(re.escape, sorted(signs)))})\s*")
+
+
+def riyals_by_code(value, sign: re.Pattern):
+	"""`value` (the page's context) with "SAR" for the riyal's sign in every text of it, so the
+	amounts saved in a section are covered too."""
+	if isinstance(value, dict):
+		return {key: riyals_by_code(item, sign) for key, item in value.items()}
+	if isinstance(value, list):
+		return [riyals_by_code(item, sign) for item in value]
+	return sign.sub("SAR ", value) if isinstance(value, str) and sign.search(value) else value
 
 
 BUNDLED_ICON = "/assets/tbo_smart/images/tbo-proposal-icon"
@@ -2145,13 +2164,12 @@ def free_support_months(doc) -> int | None:
 
 
 def milestones(parts: list[dict]) -> list[dict] | None:
-	"""The payment terms table ("milestone | share | amount") as one bar split by each share,
-	numbered in order; none unless the shares add up to 100%. The bar and its steps say it all,
-	so the table is hidden."""
+	"""The payment terms table ("milestone | share | amount") as equal columns, numbered in
+	order; none unless the shares add up to 100%. The columns say it all, so the table is hidden."""
 	found = first_table(parts)
 	if not found:
 		return None
-	steps, start = [], 0.0
+	steps, total = [], 0.0
 	for number, cells in enumerate(found["rows"], start=1):
 		share = flt(str(cells[1] if len(cells) > 1 else 0).replace("%", ""))
 		if share <= 0:
@@ -2163,12 +2181,10 @@ def milestones(parts: list[dict]) -> list[dict] | None:
 				"tone": f"s{(number - 1) % 4}",
 				"share": f"{share:g}%",
 				"amount": cells[2] if len(cells) > 2 else None,
-				"left": round(start, 2),
-				"width": round(share, 2),
 			}
 		)
-		start += share
-	if round(start, 2) != 100:
+		total += share
+	if round(total, 2) != 100:
 		return None
 	found["hidden"] = True
 	return steps
