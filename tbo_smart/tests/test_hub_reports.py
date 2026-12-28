@@ -164,6 +164,23 @@ class TestHubReports(FrappeTestCase):
 			set(data["cash_flow"]), {"inflow", "outflow", "net", "opening", "closing", "by_account"}
 		)
 
+	def test_a_call_for_one_company_gets_its_finance_month(self):
+		frappe.set_user("Administrator")
+		home = frappe.db.get_value("Sales Invoice", self.overdue_invoice, "company")
+		other = make_company("TBO Reports Other Co", "TROC", default_currency="SAR", country="Saudi Arabia")
+		frappe.set_user(HUB)
+		period = (str(self.start), str(self.end))
+
+		def data(company):
+			return call_in_company(company, hub.get_finance_report, *period, acting_user=ADMIN)
+
+		own = data(home)
+		self.assertEqual(own["company"], home)
+		self.assertIn(self.overdue_invoice, [row["name"] for row in own["invoices"]])
+		elsewhere = data(other)
+		self.assertEqual((elsewhere["company"], elsewhere["currency"]), (other, "SAR"))
+		self.assertEqual((elsewhere["invoices"], elsewhere["quotations"]), ([], []))
+
 	def test_finance_rows_carry_the_clients_name(self):
 		customer = frappe.db.get_value("Quotation", self.quotation, "party_name")
 		rows = [{"customer": customer}, {"customer": "CRM-LEAD-NOT-A-CUSTOMER"}, {"customer": None}]
