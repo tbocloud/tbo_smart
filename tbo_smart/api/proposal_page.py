@@ -52,7 +52,7 @@ def decline(token: str, reason: str | None = None, name: str | None = None, emai
 def download_pdf(token: str, preview: str | None = None) -> None:
 	"""The page as a PDF."""
 	doc = get_public(token, bool(preview))
-	frappe.local.response.filename = f"{doc.name}.pdf"
+	frappe.local.response.filename = proposals.pdf_file_name(doc)
 	frappe.local.response.filecontent = proposals.render_pdf(doc)
 	frappe.local.response.type = "pdf"
 

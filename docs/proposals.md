@@ -76,7 +76,7 @@ doesn't fit (off sections are kept, not shown). The part titles show in the cont
 
 | # | Section | Part | Where its text comes from |
 | --- | --- | --- | --- |
-| 1 | Cover | – | Data: company and logo, title, client, prepared by, date, reference, version, valid till (a line under the title and a cover image optional) |
+| 1 | Cover | – | Data: company and logo, title, client, prepared by, date, version, valid till (a line under the title and a cover image optional) |
 | 2 | Executive Summary | A — Business Proposal | **AI** (about one page) |
 | 3 | Company Overview | A | Library **Company Overview** (set once in Settings; not regenerated per proposal) |
 | 4 | Client Background & Business Understanding | A | **AI**, from the confirmed client profile, the requirements and the notes / minutes |
@@ -523,7 +523,10 @@ it was.
   else:** no emails (the accepted block shows the accepting client's email masked, e.g.
   a•••@client.example), owners, notes, lead or quotation names, internal statuses. Everything is
   escaped. The ERPNext Quotation is internal: its number is never on the page, the PDF or the
-  email; the client's reference is the proposal's own number and version (the cover).
+  email. The proposal's own number isn't on its cover either (the owner's request, Dec 2026);
+  the later documents refer to it. The PDF file, downloaded or emailed, is named by the title
+  (`pdf_file_name`: "v2" added on a revision; plain ASCII, as Frappe's PDF response garbles or
+  fails on other characters; an all-Arabic title keeps the number).
 - **Tab and share card:** the icon is Website Settings' favicon, else its app logo or the company
   logo, else the bundled TBO icon (`/assets/tbo_smart/images/tbo-proposal-icon.svg`, a PNG for
   `apple-touch-icon`); the title "<proposal title> · <company>"; `og:title`, `og:description`
@@ -597,7 +600,8 @@ the same):
   line (18 mm + 9 mm); the sides are full bleed with 18 mm of padding, so the paper reaches the edges.
 - **The cover** heads page 1 (a page of its own until Nov 2026, mostly empty): the kicker and
   the title, then the facts grid (client, prepared for — the lead's
-  contact when the client is a company —, prepared by, date, valid till, reference) and its own
+  contact when the client is a company —, prepared by, date, valid till; the other
+  document types also have their reference) and its own
   footer line (company, version). Page 1 has no running footer line or page number; a footer
   picture shows there as on every page.
 - **The contents** follow the cover on page 1, running on to page 2 when they are long, and
