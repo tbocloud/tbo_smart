@@ -17,6 +17,7 @@ default; needs Quotations on the lead); the AI draft has its own switch, also of
 """
 
 import re
+import unicodedata
 from contextlib import contextmanager
 
 import frappe
@@ -66,6 +67,7 @@ PRICING_MODES = ("Itemised", "Consolidated")
 DEFAULT_VALIDITY = 30
 MAX_SECTIONS = 30
 MAX_HEADING = 140
+MAX_FILE_TITLE = 120  # a File's name holds 140
 MAX_BODY = 8000
 MAX_REASON = 1000
 MAX_SUBJECT = 140
@@ -1369,7 +1371,7 @@ def email(
 		f'{paragraphs}<p><a href="{link}">{escape_html(said["read_link"].format(doc.title))}</a></p>'
 		f"<p>{escape_html(link)}</p>"
 	)
-	attachments = [{"fname": f"{doc.name}.pdf", "fcontent": render_pdf(doc)}] if attach_pdf else None
+	attachments = [{"fname": pdf_file_name(doc), "fcontent": render_pdf(doc)}] if attach_pdf else None
 	make(
 		doctype="Lead",
 		name=doc.lead,
@@ -1737,7 +1739,7 @@ def page_context(doc, preview: bool = False, pdf: bool = False) -> dict:
 			"prepared_by": frappe.utils.get_fullname(doc.prepared_by) if doc.get("prepared_by") else None,
 			"contact": contact_name(doc),
 			"date": frappe.utils.formatdate(doc.sent_on or doc.creation, "d MMMM yyyy"),
-			"reference": doc.name,
+			"reference": doc.name if spec.name != kinds.PROPOSAL else None,
 			"version": cint(doc.revision_no) + 1,
 		},
 		"toc": table_of_contents(blocks) if spec.contents else [],
@@ -2410,6 +2412,21 @@ def pdf_options(page: dict) -> dict:
 	}
 
 
+def pdf_file_name(doc) -> str:
+	"""A proposal's PDF is named by its title, with "v2" on for a revision; the other documents by
+	their number. In plain ASCII: Frappe's PDF response garbles other characters in the name, or
+	fails on them. A title with none left (all in Arabic) keeps the number."""
+	if kinds.of(doc).name != kinds.PROPOSAL:
+		return f"{doc.name}.pdf"
+	title = (doc.title or "").translate({0x2013: "-", 0x2014: "-", 0x2019: "'"})
+	title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+	title = " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]', " ", title).split())[:MAX_FILE_TITLE].strip(" .")
+	if not re.search(r"[A-Za-z0-9]", title):
+		return f"{doc.name}.pdf"
+	version = cint(doc.revision_no) + 1
+	return f"{title} v{version}.pdf" if version > 1 else f"{title}.pdf"
+
+
 def render_pdf(doc) -> bytes:
 	"""The PDF. With contents it is rendered twice: the second time with each section's page in
 	the contents (the page numbers don't move anything, so the pages stay where they were)."""
@@ -2428,7 +2445,6 @@ def number_contents(toc: list[dict], pdf: bytes) -> bool:
 	that page only after the contents: the first section may follow them there), and not before
 	the item above it, whose text has the section's number and heading. Whether any was found."""
 	import io
-	import unicodedata
 
 	from pypdf import PdfReader
 

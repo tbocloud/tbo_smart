@@ -472,7 +472,7 @@ class TestSending(ProposalTestCase):
 			sent, make = send_hub_proposal(
 				proposal["name"], BDE, attach_pdf=1, message="Hi Asha", cc=" accounts@client.example "
 			)
-		self.assertEqual(make.call_args.kwargs["attachments"][0]["fname"], f"{proposal['name']}.pdf")
+		self.assertEqual(make.call_args.kwargs["attachments"][0]["fname"], f"{proposal['title']}.pdf")
 		self.assertEqual(make.call_args.kwargs["cc"], "accounts@client.example")
 		self.assertIn("Hi Asha", make.call_args.kwargs["content"])
 		self.assertNotIn("Your proposal", make.call_args.kwargs["subject"])
@@ -572,6 +572,7 @@ class TestSending(ProposalTestCase):
 		doc = frappe.get_doc(p.DOCTYPE, proposal["name"])
 		context = p.page_context(doc)
 		blocks = {block["type"]: block for block in context["blocks"]}
+		self.assertIsNone(context["cover"]["reference"])  # our own number isn't on a proposal's cover
 		# at a glance: the modules, the timeline, the investment and the recommended plan
 		self.assertEqual(
 			[tile["label"] for tile in context["glance"]], ["Modules", "Timeline", "Investment", "Support"]
@@ -791,6 +792,19 @@ class TestClientPage(ProposalTestCase):
 			call_as_guest(page.download_pdf, token)
 		self.assertEqual(frappe.local.response.type, "pdf")
 		self.assertIn("Malabar Spices", get_pdf.call_args.args[0])
+
+	def test_the_pdf_is_named_by_the_title(self):
+		doc = frappe.new_doc(p.DOCTYPE)
+		doc.update({"name": "PROP-1", "document_type": "Proposal", "title": "Café – SA\u2019DA: Web/App"})
+		self.assertEqual(p.pdf_file_name(doc), "Cafe - SA'DA Web App.pdf")
+		doc.revision_no = 1
+		self.assertEqual(p.pdf_file_name(doc), "Cafe - SA'DA Web App v2.pdf")
+		doc.title = "عرض"  # nothing left in ASCII
+		self.assertEqual(p.pdf_file_name(doc), "PROP-1.pdf")
+		doc.title = "x" * 140
+		self.assertLessEqual(len(p.pdf_file_name(doc)), 140)
+		doc.update({"document_type": "BRD", "title": "Requirements"})
+		self.assertEqual(p.pdf_file_name(doc), "PROP-1.pdf")
 
 
 class TestImages(ProposalTestCase):
