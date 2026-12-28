@@ -584,7 +584,7 @@ class TestSending(ProposalTestCase):
 			self.assertEqual(split[-1]["tone"], "tax")
 		# the payment milestones as columns, numbered, the total under them; the table hidden
 		steps = blocks["Payment Terms"]["milestones"]
-		self.assertEqual(sum(step["width"] for step in steps), 100)
+		self.assertEqual(sum(float(step["share"].rstrip("%")) for step in steps), 100)
 		self.assertEqual(steps[0]["number"], "01")
 		self.assertEqual(blocks["Payment Terms"]["milestones_total"], context["pricing"]["grand_total"])
 		self.assertTrue(p.first_table(blocks["Payment Terms"]["parts"])["hidden"])
@@ -595,6 +595,20 @@ class TestSending(ProposalTestCase):
 		html = p.render_html(doc)
 		for drawn in ('class="glance', 'class="split', 'class="paycols', 'class="effort'):
 			self.assertIn(drawn, html)
+
+	def test_riyals_are_written_with_the_code(self):
+		"""The bundled font has no riyal sign, so the PDF printed a box."""
+		symbol = frappe.db.get_value("Currency", "SAR", "symbol")
+		self.addCleanup(frappe.db.set_value, "Currency", "SAR", "symbol", symbol)
+		proposal = make_hub_proposal(self.lead, BDE, TEMPLATE, 0, {"modules": ["Accounts"]})
+		doc = frappe.get_doc(p.DOCTYPE, proposal["name"])
+		terms = next(row for row in doc.sections if row.section_type == "Terms & Conditions")
+		for sign in ("\u20c1", "ر.س"):
+			frappe.db.set_value("Currency", "SAR", "symbol", sign)
+			terms.body = f"Travel is {sign} 500 a visit, or {sign}750 with a stay, not ₹ 500."
+			html = p.render_html(doc)
+			self.assertIn("Travel is SAR 500 a visit, or SAR 750 with a stay, not ₹ 500.", html)
+			self.assertNotIn(sign, html)
 
 	def test_text_shapes_are_drawn_as_graphics(self):
 		body = (
