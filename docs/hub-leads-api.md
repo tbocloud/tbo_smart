@@ -1467,8 +1467,8 @@ record and can be created from its list where the user has create permission.
   Amount; `create_hr_record` copies it the same way), and a required field HRMS sets itself as
   the record is saved (`SAVE_FILLED`: an Expense Claim's Exchange Rate, 1 in the company's
   currency, while HR Settings' multi-currency expense claims are off; while they are on, the
-  claim's Currency is asked too, `ASKED_FETCHED`, though HRMS fetches it from the employee). Without create
-  permission: 403.
+  claim's Currency is asked too, `ASKED_FETCHED`, though HRMS fetches it from the employee; so is a Job Offer's Designation, which HRMS 15
+  fetches from the applicant). Without create permission: 403.
 - **`search_hr_link(doctype, txt?, filters?)`** (GET; `filters` a JSON object): `[{value,
   label}]`, at most 20 records of any doctype the user may read (as the desk's own link search;
   the salary doctypes only for HR Manager / System Manager), matching `txt` by name or title; `filters` (`{field: value}` on
@@ -1480,8 +1480,11 @@ record and can be created from its list where the user has create permission.
   `get_hr_form`; HRMS then links the new Employee to its onboarding), and submits it when
   `submit` and the doctype is submittable. An Employee Onboarding or Separation with a template
   and no activities takes the template's activities (the desk's form copies them in as the
-  template is picked; submitting turns them into the project's tasks). Returns `{doctype, name,
-  docstatus}`; HRMS's validation messages come back as errors (417).
+  template is picked; submitting turns them into the project's tasks). What HRMS may refuse the
+  record without and the form doesn't ask is filled in: a claim's expense approver (the
+  employee's, else their department's) and an onboarding's holiday list (its company's default).
+  The form always asks a boarding record's template, though HRMS 15 doesn't list that field.
+  Returns `{doctype, name, docstatus}`; HRMS's validation messages come back as errors (417).
 - **`act_on_hr_record(doctype, name, action, reason?)`** (POST; `action` approve, reject,
   submit, or `complete` for a submitted Employee Onboarding): Leave Application, Expense Claim
   and Employee Advance are decided through the app's `manager.decide_approval` (its workflow,

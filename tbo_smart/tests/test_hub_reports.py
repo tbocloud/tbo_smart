@@ -180,7 +180,14 @@ class TestHubReports(FrappeTestCase):
 
 	def test_a_past_period_shows_what_was_owed_at_its_end(self):
 		frappe.set_user("Administrator")
-		invoice = make_proposal_invoice(self.proposal, rate=7000, due_in=-5)
+		# its own proposal: the class's project has one invoice in the other tests
+		proposal = make_hub_proposal_record("PROJ-REPORTS-PAID", make_quotation(rate=7000).name)
+		invoice = make_proposal_invoice(proposal, rate=7000, due_in=-5)
+		yesterday = add_days(getdate(), -1)
+		to_today = (str(add_days(yesterday, -20)), str(getdate()))
+		frappe.set_user(HUB)
+		unpaid = hub.get_finance_report(*to_today, acting_user=ADMIN)
+		frappe.set_user("Administrator")
 		bank = frappe.db.get_value("Bank Account", make_company_bank_account(), "account")
 		payment = get_payment_entry("Sales Invoice", invoice.name, bank_account=bank)
 		payment.reference_no = frappe.generate_hash(length=8)
@@ -189,15 +196,14 @@ class TestHubReports(FrappeTestCase):
 		payment.submit()
 		frappe.set_user(HUB)
 		# paid today: a period that ended yesterday still has it owing, in full and due then
-		yesterday = add_days(getdate(), -1)
 		before = hub.get_finance_report(str(add_days(yesterday, -20)), str(yesterday), acting_user=ADMIN)
 		owed = {row["invoice"]: row["amount"] for row in before["forecast"]}
 		self.assertEqual(owed.get(invoice.name), invoice.base_grand_total)
 		# the period running to today has it paid
-		now = hub.get_finance_report(str(add_days(yesterday, -20)), str(getdate()), acting_user=ADMIN)
+		now = hub.get_finance_report(*to_today, acting_user=ADMIN)
 		self.assertNotIn(invoice.name, {row["invoice"] for row in now["forecast"]})
 		self.assertAlmostEqual(
-			now["summary"]["outstanding"], before["summary"]["outstanding"] - invoice.base_grand_total
+			now["summary"]["outstanding"], unpaid["summary"]["outstanding"] - invoice.base_grand_total
 		)
 
 	def test_expected_collections_are_the_invoices_due_in_the_period(self):

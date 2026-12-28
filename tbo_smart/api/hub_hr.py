@@ -123,8 +123,10 @@ SAVE_FILLED = {
 	("Expense Claim", "exchange_rate"): lambda: not multi_currency_claims(),
 }
 # a field fetched from another record that the form asks for all the same while this holds:
-# a claim in another currency needs one, and an employee without a salary currency gives none
+# a claim in another currency needs one, and an employee without a salary currency gives none;
+# HRMS 15 fetches an offer's required designation from an applicant who may have none
 ASKED_FETCHED = {
+	("Job Offer", "designation"): lambda: True,
 	("Expense Claim", "currency"): lambda: multi_currency_claims(),
 }
 # a template whose activities the desk copies into the record as it is picked
@@ -648,11 +650,12 @@ def check_awaits_employee(job_offer: str) -> None:
 
 
 def form_fields(meta) -> list:
-	"""The fields a person fills: editable inputs that are required, listed, filtered by, bold or
-	name the record (naming_field); not those filled from another record (fetch_from, unless
+	"""The fields a person fills: editable inputs that are required, listed, filtered by, bold,
+	name the record (naming_field) or pick its template (BOARDING_TEMPLATES); not those filled from another record (fetch_from, unless
 	ASKED_FETCHED) or of the row (ROW_COPIES), those HRMS fills as it saves (SAVE_FILLED) or those shown only on a
 	condition."""
 	named_by = naming_field(meta)
+	template = BOARDING_TEMPLATES.get(meta.name, (None,))[0]
 	return [
 		f
 		for f in meta.fields
@@ -661,7 +664,9 @@ def form_fields(meta) -> list:
 		and not f.read_only
 		and (not f.fetch_from or ASKED_FETCHED.get((meta.name, f.fieldname), lambda: False)())
 		and f.fieldname not in PRIVATE_FIELDS | {"naming_series", "amended_from"}
-		and (f.reqd or f.in_list_view or f.in_standard_filter or f.bold or f.fieldname == named_by)
+		and (
+			f.reqd or f.in_list_view or f.in_standard_filter or f.bold or f.fieldname in (named_by, template)
+		)
 		and (f.reqd or f.fieldname == named_by or not f.depends_on)
 		and (meta.name, f.fieldname) not in ROW_COPIES
 		and not SAVE_FILLED.get((meta.name, f.fieldname), lambda: False)()
@@ -718,7 +723,8 @@ def create_hr_record(
 	"""Create a record from a form's `values` (only its own fields are taken, and its tables'
 	rows: [{field: value}]), submitted too when `submit` and the doctype is submittable; made from `from_doctype` `from_name` when given
 	(MAPPERS), as the desk's Create menu does. A boarding record picks up its template's
-	activities, as the desk's form copies them in. Returns {doctype, name, docstatus}."""
+	activities, as the desk's form copies them in, a claim its approver and an onboarding its
+	holiday list. Returns {doctype, name, docstatus}."""
 	with acting_as(acting_user, HR_ROLES):
 		allow(doctype, CREATE_DOCTYPES | SETUP_DOCTYPES)
 		if not has(doctype):
@@ -734,6 +740,7 @@ def create_hr_record(
 		if named_by_hand(meta):
 			doc.set("__newname", (values.get("__newname") or "").strip())
 		copy_template_activities(doc)
+		fill_from_employee_or_company(doc)
 		doc.insert()
 		if cint(submit) and meta.is_submittable:
 			doc.submit()
@@ -761,6 +768,23 @@ def copy_template_activities(doc) -> None:
 
 	for activity in get_onboarding_details(doc.get(template[0]), template[1]):
 		doc.append("activities", activity)
+
+
+def fill_from_employee_or_company(doc) -> None:
+	"""What HRMS may refuse the record without and the form doesn't ask: a claim's expense approver
+	(the employee's, else their department's) and an onboarding's holiday list (its company's, which
+	HRMS 15 takes from the template)."""
+	if doc.doctype == "Expense Claim" and doc.employee and not doc.expense_approver:
+		from hrms.api import get_expense_approval_details
+
+		doc.expense_approver = get_expense_approval_details(doc.employee).get("expense_approver")
+	elif doc.doctype == "Employee Onboarding" and not doc.holiday_list:
+		field, template = BOARDING_TEMPLATES[doc.doctype]
+		company = doc.company
+		if doc.get(field) and frappe.get_meta(template).has_field("company"):
+			company = frappe.db.get_value(template, doc.get(field), "company") or company
+		if company:
+			doc.holiday_list = frappe.get_cached_value("Company", company, "default_holiday_list")
 
 
 @frappe.whitelist(methods=["POST"])

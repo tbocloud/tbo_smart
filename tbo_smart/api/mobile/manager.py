@@ -11,7 +11,7 @@ from frappe.model.workflow import apply_workflow, get_transitions, get_workflow_
 from frappe.query_builder import Case
 from frappe.query_builder.functions import Count, IfNull, Min, Sum
 from frappe.utils import add_days, cint, date_diff, flt, getdate, now_datetime, strip_html
-from hrms.api import get_expense_claims, get_filters, get_leave_applications
+from hrms.api import get_expense_claims, get_leave_applications
 
 from tbo_smart.api.mobile.capabilities import (
 	ADVANCE_DOCTYPE,
@@ -568,15 +568,21 @@ def is_hr_approver() -> bool:
 
 
 def get_advance_approvals(employee: str) -> list:
-	"""Draft Employee Advances waiting for me, through HRMS's own approval filters.
+	"""Draft Employee Advances waiting for me.
 
 	HRMS has no approver field on Employee Advance, so without a workflow an HR Manager / HR
 	User gets every draft they can read and anyone else the drafts routed to them
 	(ess.create_advance shares each one with the employee's expense approver). With a
-	workflow: drafts in states my roles can move.
+	workflow: drafts in states my roles can move. The filters are ours: hrms.api.get_filters
+	knows only the doctypes HRMS lists itself and raises a KeyError for an advance.
 	"""
-	filters = get_filters(ADVANCE_DOCTYPE, employee, for_approval=True)
-	if not get_workflow_name(ADVANCE_DOCTYPE) and not is_hr_approver():
+	filters = frappe._dict(docstatus=0, employee=("!=", employee))
+	workflow = get_workflow_name(ADVANCE_DOCTYPE)
+	if workflow:
+		doc = frappe.get_cached_doc("Workflow", workflow)
+		roles = set(frappe.get_roles())
+		filters[doc.workflow_state_field] = ("in", [t.state for t in doc.transitions if t.allowed in roles])
+	elif not is_hr_approver():
 		routed = routed_advances()
 		if not routed:
 			return []

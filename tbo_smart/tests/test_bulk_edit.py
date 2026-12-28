@@ -44,7 +44,8 @@ class TestBulkEdit(FrappeTestCase):
 		delete_sales_records(OWNERS)
 
 	def edit(self, values, leads=None, user=MANAGER):
-		return hub.bulk_update_leads(leads or [self.first, self.second], values, acting_user=user)
+		leads = [self.first, self.second] if leads is None else leads
+		return hub.bulk_update_leads(leads, values, acting_user=user)
 
 	def test_sets_owner_source_segment_and_city_on_every_lead(self):
 		result = self.edit({"lead_owner": BDE2, "source": SOURCE, "segment": "Medium", "city": " Kozhikode "})
