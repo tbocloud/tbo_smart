@@ -411,15 +411,15 @@ def with_names(rows: list, doctype: str, key: str, name_key: str) -> None:
 
 @frappe.whitelist()
 def get_finance_report(from_date: str, to_date: str, acting_user: str | None = None) -> dict:
-	"""The default company's month in money, in its currency, for finance users and System
-	Managers: summary, receivables, forecast, quotations, invoices, payroll, expenses, payables
-	and cash_flow."""
+	"""A company's month in money, in its currency (the one the call keeps to, else the default
+	company: company_scope), for finance users and System Managers: summary, receivables,
+	forecast, quotations, invoices, payroll, expenses, payables and cash_flow."""
 	with acting_as(acting_user, set(get_crm_roles()) | {"System Manager"}) as user:
 		roles = set(frappe.get_roles(user))
 		if not (is_finance_user(user) or "System Manager" in roles):
 			frappe.throw(_("The Finance report is for finance users."), frappe.PermissionError)
 		start, end = period(from_date, to_date)
-		company = erpnext.get_default_company()
+		company = company_scope.current() or erpnext.get_default_company()
 		if not company:
 			frappe.throw(_("Set a default company first."), frappe.ValidationError)
 		return FinanceMonth(company, start, end, bool(roles & FINANCE_SALARY_ROLES)).report()

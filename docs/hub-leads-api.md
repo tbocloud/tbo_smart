@@ -45,10 +45,10 @@ and every change to the API updates it in the same pull request.
   records (`company_scope.record_filters`: by the record's company, else its employee's, else its
   vacancy's), with those of no company, and starts a new record in it. A record opened by its ID
   still follows the person's own permissions only.
+  The Finance report (§2.37) is that company's too (v1.62).
   Not kept to it yet: what is counted per person rather than per lead (the daily report's calls
   and follow-ups done), the Business overview's invoices, collections, outstanding and profit,
-  duplicates (they still name a match in another company), the Lead Bank, the lead mirror, and
-  the Finance report (the default company's).
+  duplicates (they still name a match in another company), the Lead Bank and the lead mirror.
   Before v1.47 the argument was dropped and nothing was kept to one company: a lead with no
   `company` passes a User Permission on Company, so the hub showed every company's leads.
   A lead with no company shows in no company, so the patch `v1.fill_lead_company` (v1.48) gives
@@ -1337,9 +1337,9 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
 
 ### 2.37 Finance monthly report (`tbo_smart.api.hub_reports.get_finance_report`)
 
-- **`get_finance_report(from_date, to_date)`** (GET; at most a year): the default company's
-  period in its currency (amounts are company-currency values), for finance users
-  (`is_finance_user`: the finance roles in TBO Smart Settings, with "Let finance roles read
+- **`get_finance_report(from_date, to_date)`** (GET; at most a year): one company's period (the
+  call's `erp_company`, §1, else the default company) in its currency (amounts are
+  company-currency values), for finance users (`is_finance_user`: the finance roles in TBO Smart Settings, with "Let finance roles read
   deals" on) and System Managers; anyone else 403.
 
 ```
@@ -1666,12 +1666,16 @@ without a sales role isn't acted for.
 `tbo_smart/tests/test_hub_reports.py`: an HR Manager gets the month's employees, leave (with its
 reason), attendance, salaries and project quotations; an HR User the reasons but no salaries; a
 salesperson nothing; a period backwards is refused; a leave running past the month counts only
-its days inside; a System Manager gets the Finance month; HR alone does not.
+its days inside; a System Manager gets the Finance month, the
+named company's when the call names one; HR alone does not.
 
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
 
+- **v1.62 (2026-12-28):** `get_finance_report` answers for `erp_company` (§2.37). Until now it was
+  always the default company's, which on a group of companies is the group and has no records, so
+  the hub's Finance report showed zeros whichever company it was in.
 - **v1.61 (2026-12-27):** `get_proposal_money`'s splits (`to_collect`, `overdue`, `by_month`) take
   off what a lead's invoices made by hand have been paid, when the lead has a quotation and no
   Sales Order (§2.8 *Received*).
