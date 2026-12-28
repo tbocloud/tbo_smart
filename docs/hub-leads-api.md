@@ -1376,8 +1376,11 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
 - `payroll` is the submitted Salary Slips ending in the period; `rows` is null without
   `access.salaries`.
 - `expenses` are approved Expense Claims by claim type and non-stock Purchase Invoice lines by
-  expense account, dated in the period; `budget` is a twelfth of the submitted company Budget
-  for that account (a claim type's default account) in the period's fiscal year, else null.
+  expense account, dated in the period; `budget` is a month's share of the submitted company
+  Budget for that account (a claim type's default account) running at `from_date`, else null.
+  ERPNext 16 keeps a Budget per account with its own dates, where 15 has a fiscal year and a
+  table of accounts: `monthly_budgets` reads either (asking 16 for `fiscal_year` failed the whole
+  report, Dec 2026).
 - `payables` are submitted Purchase Invoices posted by `to_date` with something still owed on
   them at `to_date` (the Payment Ledger up to that day, in company currency).
 - `cash_flow` reads the GL of the company's Bank and Cash accounts: `opening` before

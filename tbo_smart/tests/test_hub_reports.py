@@ -1,3 +1,5 @@
+from unittest.mock import MagicMock, patch
+
 import frappe
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from frappe.tests.utils import FrappeTestCase
@@ -213,6 +215,28 @@ class TestHubReports(FrappeTestCase):
 		self.assertEqual(
 			data["summary"]["expected_collections"], sum(row["amount"] for row in data["forecast"])
 		)
+
+	def test_budgets_are_read_as_erpnext_16_keeps_them(self):
+		"""One account a Budget, over its own dates; its table has no fiscal_year to ask for."""
+		month = hub.FinanceMonth("Any Company", getdate("2026-12-01"), getdate("2026-12-31"), False)
+
+		def budget(account, amount, start, end):
+			return frappe._dict(
+				account=account,
+				budget_amount=amount,
+				budget_start_date=getdate(start),
+				budget_end_date=getdate(end),
+			)
+
+		rows = [
+			budget("Rent", 120000, "2026-04-01", "2027-03-31"),
+			budget("Rent", 24000, "2026-04-01", "2028-03-31"),
+			budget("Travel", 6000, "2026-04-01", "2027-03-31"),
+		]
+		meta = MagicMock()
+		meta.has_field.return_value = True
+		with patch("frappe.get_meta", return_value=meta), patch("frappe.get_all", return_value=rows):
+			self.assertEqual(month.monthly_budgets(), {"Rent": 11000, "Travel": 500})
 
 	def test_hr_alone_gets_no_finance_report(self):
 		with self.assertRaises(frappe.PermissionError):
