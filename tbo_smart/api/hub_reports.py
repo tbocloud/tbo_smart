@@ -16,7 +16,7 @@ import erpnext
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Sum
-from frappe.utils import date_diff, flt, getdate
+from frappe.utils import date_diff, flt, getdate, month_diff
 
 from tbo_smart.api.finance.receivables import BUCKETS, bucket_for
 from tbo_smart.api.hub_leads import acting_as
@@ -728,7 +728,24 @@ class FinanceMonth:
 		}
 
 	def monthly_budgets(self) -> dict:
-		"""{account: a twelfth of its submitted company Budget for the fiscal year of the period}."""
+		"""{account: a month's share of its submitted company Budget running at the period's start}."""
+		if frappe.get_meta("Budget").has_field("budget_start_date"):
+			# ERPNext 16: a Budget is for one account, over its own dates (15: a fiscal year's,
+			# with a table of accounts)
+			budgets = defaultdict(float)
+			for row in frappe.get_all(
+				"Budget",
+				filters={
+					"docstatus": 1,
+					"company": self.company,
+					"budget_start_date": ("<=", self.start),
+					"budget_end_date": (">=", self.start),
+				},
+				fields=["account", "budget_amount", "budget_start_date", "budget_end_date"],
+			):
+				months = month_diff(row.budget_end_date, row.budget_start_date)
+				budgets[row.account] += flt(row.budget_amount) / months
+			return dict(budgets)
 		fiscal_year = frappe.db.get_value(
 			"Fiscal Year",
 			{"year_start_date": ("<=", self.start), "year_end_date": (">=", self.start)},
