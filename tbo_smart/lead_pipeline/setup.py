@@ -756,6 +756,29 @@ def add_strategy_preset() -> None:
 		frappe.get_doc({"doctype": "TBO Proposal Template", **template}).insert(ignore_permissions=True)
 
 
+def add_marketing_services() -> None:
+	"""The Digital Marketing services on a site seeded before them (a patch): added where missing,
+	the three modules they replace switched off, and the template asks for them. A template whose
+	modules or questions the editors changed keeps its own."""
+	from tbo_smart.lead_pipeline import proposal_templates as seed
+
+	for row in seed.marketing_modules():
+		if not frappe.db.exists("TBO Proposal Module", row["module_name"]):
+			frappe.get_doc({"doctype": "TBO Proposal Module", **row}).insert(ignore_permissions=True)
+	if not frappe.db.exists("TBO Proposal Template", seed.STRATEGY):
+		return
+	doc = frappe.get_doc("TBO Proposal Template", seed.STRATEGY)
+	if (doc.default_modules or "").split("\n") != list(seed.OLD_STRATEGY_MODULES):
+		return
+	if doc.questions == "timeline_weeks":
+		doc.questions = "modules\ntimeline_weeks"
+	doc.default_modules = "\n".join(seed.STRATEGY_MODULES)
+	doc.save(ignore_permissions=True)
+	for name in seed.OLD_STRATEGY_MODULES:
+		if frappe.db.exists("TBO Proposal Module", name):
+			frappe.db.set_value("TBO Proposal Module", name, "enabled", 0)
+
+
 def add_company_figures() -> None:
 	"""The Company Overview's figures and leadership rows (drawn as big-number tiles) added where
 	missing (a patch; a new site gets them with the first seed); nothing an editor wrote is

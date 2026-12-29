@@ -83,7 +83,10 @@ def layout_rows(layout: tuple) -> list[dict]:
 	]
 
 
-STRATEGY_MODULES = ("Content Strategy & Planning", "Content Creation & Publishing", "Reporting & Review")
+# ticked at first; the whole list is MARKETING_SERVICES
+STRATEGY_MODULES = ("Strategy and research", "Social media", "Creative and content", "Analytics and reporting")
+# the strategy's modules before the services list, off since
+OLD_STRATEGY_MODULES = ("Content Strategy & Planning", "Content Creation & Publishing", "Reporting & Review")
 # the strategy proposal's sections: the same master structure, headed for marketing; what a
 # marketing strategy has no use for is off
 STRATEGY_SECTIONS = {
@@ -318,7 +321,7 @@ def templates() -> tuple:
 			"A six-month social media and content strategy: goals, audience, platforms, content "
 			"pillars, a month-by-month roadmap, monthly deliverables and fees.",
 			"Small project (5–8 pages)",
-			("timeline_weeks",),
+			("modules", "timeline_weeks"),
 			STRATEGY_MODULES,
 			STRATEGY_SECTIONS,
 		),
@@ -694,65 +697,125 @@ MODULES = (
 		assumptions=("Key users attend the training sessions.",),
 		order=17,
 	),
-	module(
-		"Content Strategy & Planning",
-		(STRATEGY,),
-		"The six-month strategy: audience, platforms, content pillars and the content calendar for every month.",
+)
+
+AD_SPEND = "Paid advertising spend, which the client pays to the platforms directly."
+CALENDAR_APPROVAL = "The client approves each month's content calendar in time for publishing."
+CONTENT_CYCLE = "Monthly content cycle: Content ideas → Content calendar → Client approval → Creation → Publishing → Monthly report"
+
+# the Digital Marketing services, from the headings of the owner's master list (2026-12-28): each is one
+# module of the strategy proposal with one price; the list's own services are its features and scope
+MARKETING_SERVICES = (
+	(
+		"Strategy and research",
+		"Goals, audience, competitors and the media plan that the rest of the work follows.",
 		(
-			"Audit of the current accounts and competitors",
-			"Audience, platform and content pillar plan",
-			"A content calendar for each month",
+			("Marketing strategy", "Goals, channel mix, funnel plan, KPI sheet"),
+			("Market and competitor research", "Competitor audit, ad library review, SWOT report"),
+			("Audience research", "Buyer personas, targeting sheet"),
+			("Media planning", "Budget split, forecast, campaign calendar"),
+			("Digital audit", "Website, social, ads and tracking audit"),
 		),
-		0,
-		scope=(
-			"Strategy & Planning | Audit of the client's accounts, audience and competitors",
-			"Strategy & Planning | Platforms, content pillars and tone of voice",
-			"Strategy & Planning | A content calendar for each month, shared for approval",
-		),
-		deliverables=(
-			"The six-month strategy and the first content calendar",
-			"A content calendar for each month, approved by the client before publishing",
-		),
-		assumptions=("The client approves each month's content calendar in time for publishing.",),
-		workflow=(
-			"Monthly content cycle: Content ideas → Content calendar → Client approval → Creation → Publishing → Monthly report",
-		),
-		order=18,
 	),
-	module(
-		"Content Creation & Publishing",
-		(STRATEGY,),
-		"Posts, reels and stories made and published on the client's accounts as the approved calendar says.",
+	(
+		"Paid advertising",
+		"Ad campaigns set up, run and improved on the agreed platforms.",
 		(
-			"Posts, reels and stories each month, in the numbers set in the approved calendar",
-			"Captions, hashtags and creative design",
-			"Scheduling and publishing",
-			"Replies to comments and messages",
+			("Meta Ads", "Campaign setup, audiences, A/B tests, optimisation, report"),
+			("Google Search Ads", "Keywords, ad copy, negatives, bidding"),
+			("Display, Performance Max, Shopping", "Asset groups, product feed, placements"),
+			("YouTube Ads", "Video campaigns, audience and view reports"),
+			("TikTok and Snapchat Ads", "Campaign setup, creative testing"),
+			("LinkedIn Ads", "B2B targeting, lead forms"),
+			("Lead generation and retargeting", "Lead forms, custom audiences, lead handover"),
 		),
-		0,
-		scope=(
-			"Content Creation | Captions, designs and short videos for each approved post, reel and story",
-			"Publishing & Community | Scheduling and publishing on the agreed platforms",
-			"Publishing & Community | Replies to comments and messages in the agreed hours",
-		),
-		deliverables=("Posts, reels and stories each month, in the numbers set in the approved calendar",),
-		out_of_scope=("Paid advertising spend, which the client pays to the platforms directly.",),
-		order=19,
 	),
-	module(
-		"Reporting & Review",
-		(STRATEGY,),
-		"A report on how the accounts did against the goals, and a review that shapes the next month.",
-		("Monthly performance report", "Review of what worked and what to change"),
-		0,
-		scope=(
-			"Reporting | A performance report against the agreed goals each month",
-			"Reporting | A review call to plan the next month",
+	(
+		"Social media",
+		"The client's social accounts planned, published and looked after.",
+		(
+			("Social strategy and calendar", "Content pillars, monthly calendar"),
+			("Page management", "Scheduling, publishing, monthly report"),
+			("Community management", "Comment and DM replies, escalation log"),
+			("Influencer marketing", "Shortlist, outreach, brief, tracking"),
 		),
-		deliverables=("A performance report each month", "A review of the six months at the end"),
-		order=20,
+	),
+	(
+		"Creative and content",
+		"The designs, videos, photos and copy the campaigns and accounts need.",
+		(
+			("Graphic design", "Posts, carousels, stories, banners"),
+			("Video and reels", "Script, shoot, edit, captions"),
+			("Motion graphics", "Animated ads, explainers"),
+			("Copywriting", "Ad copy, captions, scripts, web copy"),
+			("Photography", "Product and brand shoots"),
+			("Branding", "Logo, colour theme, typography, brand guide"),
+		),
+	),
+	(
+		"SEO",
+		"The website made easier to find on Google.",
+		(
+			("Technical SEO", "Crawl, speed, indexing, fix list"),
+			("On-page SEO", "Keyword map, titles, meta, internal links"),
+			("Off-page SEO", "Backlinks, citations, outreach"),
+			("Local SEO", "Google Business Profile, reviews, map ranking"),
+			("Blog and content SEO", "Topic plan, articles"),
+		),
+	),
+	(
+		"Website and conversion",
+		"Websites, landing pages and online stores, built and improved to bring enquiries.",
+		(
+			("Website development", "Wireframe, design, build, launch"),
+			("Landing pages", "Campaign pages, lead forms"),
+			("E-commerce setup", "Store, catalogue, payment gateway"),
+			("Conversion optimisation", "Heatmaps, A/B tests, recommendations"),
+			("Maintenance", "Updates, backups, fixes"),
+		),
+	),
+	(
+		"Email and messaging",
+		"Email, WhatsApp and SMS campaigns, and automatic follow-ups.",
+		(
+			("Email marketing", "Templates, lists, campaigns, report"),
+			("WhatsApp marketing", "Approved templates, broadcasts, chatbot flow"),
+			("SMS marketing", "Campaigns, delivery report"),
+			("Marketing automation", "Lead nurturing flows, CRM integration"),
+		),
+	),
+	(
+		"Analytics and reporting",
+		"Tracking, dashboards and regular reports on the results.",
+		(
+			("Tracking setup", "GA4, Tag Manager, Pixel, Conversions API"),
+			("Dashboards", "Live dashboard per client"),
+			("Performance reports", "Weekly and monthly reports, action points"),
+		),
 	),
 )
+
+
+def marketing_modules() -> list[dict]:
+	return [
+		module(
+			name,
+			(STRATEGY,),
+			description,
+			tuple(service for service, _tasks in services),
+			0,
+			scope=tuple(f"{name} | {service}: {tasks}" for service, tasks in services),
+			deliverables=tuple(f"{service}: {tasks}" for service, tasks in services),
+			assumptions=(CALENDAR_APPROVAL,) if name == "Social media" else (),
+			out_of_scope=(AD_SPEND,) if name == "Paid advertising" else (),
+			workflow=(CONTENT_CYCLE,) if name == "Social media" else (),
+			order=order,
+		)
+		for order, (name, description, services) in enumerate(MARKETING_SERVICES, start=18)
+	]
+
+
+MODULES += tuple(marketing_modules())
 
 # a scoping answer that brings a module with it
 IMPLIED_MODULES = {

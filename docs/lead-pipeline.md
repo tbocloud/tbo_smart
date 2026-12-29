@@ -643,8 +643,8 @@ The documents a lead goes through follow its `tbo_lead_type` (`lead-departments.
   Pillars, What We Will Do, Monthly Content & Approval Cycle, Deliverables Each Month, 6-Month
   Roadmap (Month 1-6), Your Team, Fees (per month and for six months, six monthly instalments),
   Terms (six-month term, credentials handover on starting, handback on cancellation). The
-  software-only sections are off. Its modules (Content Strategy & Planning, Content Creation &
-  Publishing, Reporting & Review) start at price 0 like all modules: the owner prices them. The AI
+  software-only sections are off. Its modules are the 8 Digital Marketing services (docs/proposals.md
+  §3.3), at price 0 to start like all modules: the owner prices them. The AI
   writes only the four narrative sections, from the section guidance, and its numbers are checked
   against the brief as always: posts / reels / stories counts and targets are never invented, so
   presales types them into Deliverables or the scoping notes. A library row or module may carry
