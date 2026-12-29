@@ -84,7 +84,12 @@ def layout_rows(layout: tuple) -> list[dict]:
 
 
 # ticked at first; the whole list is MARKETING_SERVICES
-STRATEGY_MODULES = ("Strategy and research", "Social media", "Creative and content", "Analytics and reporting")
+STRATEGY_MODULES = (
+	"Strategy and research",
+	"Social media",
+	"Creative and content",
+	"Analytics and reporting",
+)
 # the strategy's modules before the services list, off since
 OLD_STRATEGY_MODULES = ("Content Strategy & Planning", "Content Creation & Publishing", "Reporting & Review")
 # the strategy proposal's sections: the same master structure, headed for marketing; what a
