@@ -18,10 +18,12 @@ from tbo_smart.lead_pipeline.setup import SEGMENTS
 from tbo_smart.lead_pipeline.statuses import CLOSED_WON, PROPOSAL_SENT, STATUS_NAMES, needs_lost_reason
 from tbo_smart.sales import LEAD, products
 from tbo_smart.sales.activities import DONE, OPEN, add_follow_up_task
+from tbo_smart.sales.call_batches import assign_undated
 from tbo_smart.sales.stages import set_lost_reason, system_save
 from tbo_smart.smart_leads import FOLLOW_UP_TYPE
 
-FIELDS = ("lead_owner", "stage", "lost_reason", "source", "segment", "city", "next_follow_up")
+FIELDS = ("lead_owner", "stage", "lost_reason", "source", "segment", "city", "next_follow_up", "assign_to")
+ASSIGNED_NOTE = "Assigned to you from the leads list"
 # each needs something of its own lead: the proposal that went
 ONE_AT_A_TIME = (CLOSED_WON, PROPOSAL_SENT)
 
@@ -29,7 +31,8 @@ ONE_AT_A_TIME = (CLOSED_WON, PROPOSAL_SENT)
 def bulk_update(leads, values: dict) -> dict:
 	"""Set `values` on up to lead_category.MAX_BULK leads: {updated, skipped: [{name, reason}]}.
 	`values` holds any of FIELDS and the categories (industry, state, district, org_size,
-	product); "" clears one (not the owner or the stage). Categories alone keep their own rules
+	product); "" clears one (not the owner, the stage or `assign_to`). `assign_to` adds one person
+	to those the leads are assigned to; the owner stays. Categories alone keep their own rules
 	(lead_category.bulk_set: a department head may set the product); anything else needs a
 	System Manager or Sales Manager."""
 	unknown = sorted(set(values) - set(FIELDS) - set(lead_category.FACETS))
@@ -66,8 +69,8 @@ def picked(leads) -> list[str]:
 
 
 def field_changes(fields: dict) -> dict:
-	"""The Lead fields `fields` sets, checked once for every lead (next_follow_up and
-	lost_reason are not Lead fields and are left out)."""
+	"""The Lead fields `fields` sets, checked once for every lead (next_follow_up, lost_reason
+	and assign_to are not Lead fields and are left out)."""
 	changes = {}
 	if "lead_owner" in fields:
 		owner = (fields["lead_owner"] or "").strip()
@@ -75,6 +78,11 @@ def field_changes(fields: dict) -> dict:
 			frappe.throw(_("Pick who the leads go to."))
 		check_assignee(get_capabilities(), owner)
 		changes["lead_owner"] = owner
+	if "assign_to" in fields:
+		assignee = (fields["assign_to"] or "").strip()
+		if not assignee:
+			frappe.throw(_("Pick who the leads are assigned to."))
+		check_assignee(get_capabilities(), assignee)
 	if "stage" in fields:
 		changes["tbo_stage"] = checked_stage(fields["stage"], fields.get("lost_reason"))
 	elif (fields.get("lost_reason") or "").strip():
@@ -115,6 +123,11 @@ def update_lead(name: str, changes: dict, lost_reason: str, categories: dict, fi
 		return "missing"
 	if not frappe.has_permission(LEAD, "write", name):
 		return "not allowed"
+	assignee = (fields.get("assign_to") or "").strip()
+	if assignee and frappe.db.exists(
+		"ToDo", {"reference_type": LEAD, "reference_name": name, "allocated_to": assignee, "status": OPEN}
+	):
+		return _("already assigned to them")
 	lead_changes = dict(changes)
 	if "product" in categories:
 		product, reason = products.bulk_value(name, categories["product"])
@@ -131,6 +144,8 @@ def update_lead(name: str, changes: dict, lost_reason: str, categories: dict, fi
 		system_save(lead)
 		if "next_follow_up" in fields:
 			move_follow_up(lead, fields["next_follow_up"])
+		if assignee:
+			assign_undated(name, assignee, ASSIGNED_NOTE)
 	except (frappe.ValidationError, frappe.PermissionError) as error:
 		frappe.db.rollback(save_point=savepoint)
 		frappe.clear_last_message()

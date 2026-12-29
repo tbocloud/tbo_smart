@@ -59,6 +59,26 @@ class TestBulkEdit(FrappeTestCase):
 				(BDE2, "Medium", "Kozhikode", SOURCE),
 			)
 
+	def test_assigns_one_more_person_and_keeps_the_owner(self):
+		self.assertTrue(hub.get_options(acting_user=MANAGER)["can_assign_leads"])
+		self.assertEqual(self.edit({"assign_to": BDE2}), {"updated": 2, "skipped": []})
+		rows = hub.list_leads(assigned_to=BDE2, acting_user=MANAGER)
+		self.assertEqual({row["name"] for row in rows["rows"]}, {self.first, self.second})
+		self.assertEqual(rows["total"], 2)
+		self.assertEqual(frappe.db.get_value("Lead", self.first, "lead_owner"), BDE)
+		# an undated assignment, not a follow-up due today
+		todo = {"reference_name": self.first, "allocated_to": BDE2, "status": "Open"}
+		self.assertIsNone(frappe.db.get_value("ToDo", todo, "date"))
+		again = self.edit({"assign_to": BDE2}, leads=[self.first])
+		self.assertEqual((again["updated"], len(again["skipped"])), (0, 1))
+		self.assertEqual(frappe.db.count("ToDo", todo), 1)
+
+	def test_only_a_manager_assigns_and_someone_must_be_picked(self):
+		with self.assertRaises(frappe.PermissionError):
+			self.edit({"assign_to": BDE2}, user=BDE)
+		with self.assertRaises(frappe.ValidationError):
+			self.edit({"assign_to": ""})
+
 	def test_what_is_not_named_is_left_alone_and_empty_clears(self):
 		self.edit({"city": ""}, leads=[self.second])
 		lead = frappe.db.get_value("Lead", self.second, ["city", "lead_owner"], as_dict=True)
