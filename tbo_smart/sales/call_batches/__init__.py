@@ -30,9 +30,12 @@ ANSWERED = (CONNECTED, CALL_BACK, NOT_INTERESTED)
 # why a lead is in a batch, best first; 1, 2 and 4 (a follow-up due, yesterday's retry, gone
 # quiet) are on the items of the batches made before only new leads were handed out
 NEVER_CALLED, PULLED = 3, 5
+# given by hand on Assign leads: in the queue at once and at any open stage (handout.queue_handed)
+HANDED = 6
 REASONS = {
 	NEVER_CALLED: "Never called",
 	PULLED: "New lead for you",
+	HANDED: "Assigned to you",
 }
 RETRY_AFTER = timedelta(hours=2)
 OVERDUE_DAYS = 7

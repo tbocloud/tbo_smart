@@ -5,22 +5,36 @@ the next N of a product, industry or district) and takes them back to the unassi
 The same people as the call plans may (`plans.planned_department`): Sales Managers and System
 Managers, and a department's heads for it. A lead changes hands as the batches give one: the owner
 is set and the person gets it as a ToDo assignment; the previous owner's assignment closes and the
-lead leaves their running batch if they had not called it yet.
+lead leaves their running batch if they had not called it yet. The leads given are in the person's
+Today's calls at once, at whatever open stage they are (`queue_handed`).
 """
 
 import frappe
 from frappe import _
 from frappe.query_builder import Case
 from frappe.query_builder.functions import Coalesce, Count
-from frappe.utils import cint
+from frappe.utils import cint, get_datetime, getdate, now_datetime
 
 from tbo_smart.sales import products, stale
-from tbo_smart.sales.call_batches import BATCH, ITEM, assign_undated
+from tbo_smart.sales.call_batches import (
+	ACTIVE,
+	BATCH,
+	HANDED,
+	ITEM,
+	REASONS,
+	assign_undated,
+	slot_window,
+	slots_of,
+)
+from tbo_smart.sales.call_batches.fill import lock_batches
 from tbo_smart.sales.call_batches.focus import clean
 from tbo_smart.sales.call_batches.plans import clean_district, clean_industry, planned_department
+from tbo_smart.sales.duplicates import newer_duplicates
 
 MAX_LEADS = 500
 HANDED_NOTE = "Assigned to you on Assign leads"
+# the name of their batch, where a slot's has the slot's
+HANDED_SLOT = "Assigned"
 MAX_PAGE = 100
 
 
@@ -145,7 +159,8 @@ def assign_leads(
 ) -> dict:
 	"""Give `user` (a member) the `leads` named, or else the next `count` unassigned open leads
 	with a phone (of `product`, `industry` and `district` when given), hot first, then newest. A
-	lead owned by someone else moves to `user`. {assigned, skipped: [{name, reason}]}."""
+	lead owned by someone else moves to `user`. {assigned, queued, skipped: [{name, reason}]}:
+	`queued` of them are in `user`'s Today's calls now (queue_handed)."""
 	doc = planned_department(department)
 	if user not in {row.user for row in doc.members}:
 		frappe.throw(
@@ -186,7 +201,75 @@ def assign_leads(
 		)
 	for name in chosen:
 		hand(name, user)
-	return {"assigned": len(chosen), "skipped": skipped}
+	return {"assigned": len(chosen), "queued": queue_handed(doc, user, chosen), "skipped": skipped}
+
+
+def queue_handed(department, user: str, leads: list[str]) -> int:
+	"""Puts the `leads` just given to `user` in their Today's calls, in a batch of their own that
+	runs to the end of the day's last slot (after it, to the end of the day): the slots only hand
+	out new leads, later. Left out: a lead with no phone, one that is no longer open, a newer
+	duplicate (Today's calls never lists it) and one already waiting there. They count towards the
+	day's limit. Returns how many were queued."""
+	if not leads:
+		return 0
+	now = now_datetime()
+	lock_batches(user, now)
+	Lead, Batch, Item = (frappe.qb.DocType(name) for name in ("Lead", BATCH, ITEM))
+	callable_leads = {
+		name
+		for (name,) in frappe.qb.from_(Lead)
+		.select(Lead.name)
+		.where(Lead.name.isin(leads) & Lead.tbo_stage.isin(list(stale.STALE_STAGES)) & has_phone(Lead))
+		.run()
+	}
+	waiting = {
+		name
+		for (name,) in frappe.qb.from_(Item)
+		.join(Batch)
+		.on(Batch.name == Item.parent)
+		.select(Item.lead)
+		.where(
+			(Batch.user == user)
+			& (Batch.status == ACTIVE)
+			& (Batch.ends_at > now)
+			& Item.lead.isin(leads)
+			& (Coalesce(Item.outcome, "") == "")
+		)
+		.run()
+	}
+	skip = waiting | newer_duplicates(leads)
+	queued = [lead for lead in leads if lead in callable_leads and lead not in skip]
+	if not queued:
+		return 0
+	ends = max(slot_window(slot, now)[1] for slot in slots_of(department))
+	if ends <= now:
+		ends = get_datetime(f"{getdate(now)} 23:59:59")
+	earlier = frappe.db.count(
+		BATCH,
+		{
+			"user": user,
+			"department": department.name,
+			"batch_date": getdate(now),
+			"slot": ("like", f"{HANDED_SLOT}%"),
+		},
+	)
+	frappe.get_doc(
+		{
+			"doctype": BATCH,
+			"user": user,
+			"department": department.name,
+			"batch_date": getdate(now),
+			"slot": f"{HANDED_SLOT} +{earlier + 1}" if earlier else HANDED_SLOT,
+			"starts_at": now,
+			"ends_at": ends,
+			"status": ACTIVE,
+			"items": [
+				{"lead": lead, "priority": HANDED, "priority_reason": _(REASONS[HANDED]), "attempts": 0}
+				for lead in queued
+			],
+		}
+	).insert(ignore_permissions=True)
+	return len(queued)
 
 
 def unassign_leads(department: str, leads) -> dict:

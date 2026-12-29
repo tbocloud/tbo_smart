@@ -7,7 +7,17 @@ from frappe.utils import add_days, getdate, now_datetime
 from tbo_smart.api import hub_leads as hub
 from tbo_smart.sales import departments
 from tbo_smart.sales.activities import next_follow_ups
-from tbo_smart.sales.call_batches import auto_assign, clock, daily_cap, focus, handout, plans, reads, settings
+from tbo_smart.sales.call_batches import (
+	auto_assign,
+	clock,
+	daily_cap,
+	focus,
+	handout,
+	outcomes,
+	plans,
+	reads,
+	settings,
+)
 from tbo_smart.sales.call_batches.fill import campaign_of
 from tbo_smart.sales.call_batches.next_batch import create_next_batch
 from tbo_smart.sales.call_batches.state import CallQueue
@@ -337,7 +347,7 @@ class TestCallPlans(FrappeTestCase):
 		self.assertIn(BD, self.open_assignees(lead))
 		self.assertNotIn(OTHER_BD, self.open_assignees(lead))
 		self.assertFalse(
-			frappe.db.exists("TBO Call Batch Item", {"lead": lead, "outcome": ("is", "not set")})
+			[row for row in CallQueue(OTHER_BD, now_datetime()).rows if row.lead == lead and not row.outcome]
 		)
 		again = handout.assign_leads(GROWTHX, BD, [lead])
 		self.assertEqual(again["skipped"][0]["name"], lead)
@@ -387,6 +397,61 @@ class TestCallPlans(FrappeTestCase):
 		self.assertEqual(result["assigned"], 2)
 		owned = [lead for lead in solar if self.owner_of(lead) == BD]
 		self.assertEqual(len(owned), 2)
+
+	def pending_of(self, user: str) -> list[str]:
+		return [row.lead for row in CallQueue(user, now_datetime()).pending]
+
+	def test_leads_given_by_hand_are_in_todays_calls_at_once_at_any_open_stage(self):
+		new = make_callable_lead(None, "Plan Given New", GROWTHX)
+		warm = make_callable_lead(OTHER_BD, "Plan Given Interested", GROWTHX)
+		frappe.db.set_value("Lead", warm, "tbo_stage", "Positive / Interested")
+		slot_lead = make_callable_lead(BD, "Plan Slot", GROWTHX)
+		make_call_batch(BD, GROWTHX, [slot_lead])
+		result = handout.assign_leads(GROWTHX, BD, [new, warm])
+		self.assertEqual((result["assigned"], result["queued"]), (2, 2))
+		# first, before the slot's own calls
+		self.assertCountEqual(self.pending_of(BD)[:2], [new, warm])
+		self.assertIn(slot_lead, self.pending_of(BD))
+		self.assertEqual(self.pending_of(OTHER_BD), [])
+		frappe.set_user(BD)
+		view = reads.get_my_calls()
+		self.assertEqual(view["pending"][0]["reason"], "Assigned to you")
+		self.assertEqual(view["batch"]["slot"], "Day")
+
+	def test_a_given_lead_leaves_todays_calls_when_called_moved_or_taken_back(self):
+		leads = [make_callable_lead(OTHER_BD, f"Plan Leaves {i}", GROWTHX) for i in range(3)]
+		for lead in leads:
+			frappe.db.set_value("Lead", lead, "tbo_stage", "Contacted")
+		handout.assign_leads(GROWTHX, BD, leads)
+		called, moved, taken = leads
+		self.assertCountEqual(self.pending_of(BD), leads)
+		frappe.set_user(BD)
+		item = next(row for row in CallQueue(BD, now_datetime()).pending if row.lead == called)
+		outcomes.record(item.name, "Connected")
+		frappe.set_user("Administrator")
+		self.assertCountEqual(self.pending_of(BD), [moved, taken])
+		doc = frappe.get_doc("Lead", moved)
+		doc.tbo_stage = "Follow-up Required"
+		doc.save(ignore_permissions=True)
+		self.assertEqual(self.pending_of(BD), [taken])
+		handout.unassign_leads(GROWTHX, [taken])
+		self.assertEqual(self.pending_of(BD), [])
+
+	def test_a_given_lead_that_cannot_be_called_is_owned_but_not_queued(self):
+		lead = make_callable_lead(OTHER_BD, "Plan Closed", GROWTHX)
+		frappe.db.set_value("Lead", lead, "tbo_stage", "On Hold")
+		result = handout.assign_leads(GROWTHX, BD, [lead])
+		self.assertEqual((result["assigned"], result["queued"]), (1, 0))
+		self.assertEqual(self.pending_of(BD), [])
+
+	def test_giving_leads_twice_makes_two_batches_and_the_slot_does_not_repeat_them(self):
+		first, second = (make_callable_lead(None, f"Plan Twice {i}", GROWTHX) for i in range(2))
+		handout.assign_leads(GROWTHX, BD, [first])
+		handout.assign_leads(GROWTHX, BD, [second])
+		clock.run_call_batch_clock()
+		self.assertCountEqual(self.pending_of(BD), [first, second])
+		slots = frappe.get_all("TBO Call Batch", filters={"user": BD, "department": GROWTHX}, pluck="slot")
+		self.assertCountEqual(slots, ["Assigned", "Assigned +2", "Day"])
 
 	def test_leads_go_back_to_the_pool(self):
 		lead = make_callable_lead(BD, "Plan Back", GROWTHX)

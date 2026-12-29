@@ -12,6 +12,7 @@ from tbo_smart.sales.call_batches import (
 	ACTIVE,
 	BATCH,
 	CAMPAIGN_COLUMNS,
+	HANDED,
 	batch_departments,
 	is_off_today,
 	overdue_limit,
@@ -195,7 +196,12 @@ def queue_view(user: str, off_reason: str) -> dict:
 	summaries = lead_summaries(names)
 	calling = products.calling_for(names)
 	running = queue.running
-	newest = max(running, key=lambda row: get_datetime(row.starts_at)) if running else None
+	# the slot's own batch is the one shown, not the leads given by hand during it
+	newest = (
+		max(running, key=lambda row: (row.priority != HANDED, get_datetime(row.starts_at)))
+		if running
+		else None
+	)
 	counts = queue.totals(running)
 	counts.update(pending=len(queue.pending), scheduled=len(queue.scheduled), overdue=len(queue.overdue))
 	return {

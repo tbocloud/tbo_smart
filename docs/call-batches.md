@@ -116,7 +116,7 @@ item counts it Connected (Not answered or Wrong number for those stages), but th
 (`apply(..., call=False)`), so a lead nobody phoned does not read as called. It runs whenever the
 queue is read or a batch asked for.
 
-**Only new leads are listed.** A call not made yet is listed (due now, coming back, overdue) only
+**Only new leads are listed** (and those given by hand, §12). A call not made yet is listed (due now, coming back, overdue) only
 while its lead is at **New Lead** and is not a newer duplicate (§3) (`CallQueue.dropped_leads`).
 A lead moved on by a call (No answer and Busy: Not Responding, a call back: Follow-up Required,
 Connected: Contacted) or by anyone from any page (On Hold, a meeting, …) leaves Today's calls, and
@@ -275,6 +275,15 @@ On the same page a planner sees each member's open leads (and how many: `leads` 
 - **What moves with the lead:** the owner, the ToDo assignment (the previous owner's open one
   closes, the new owner gets one), and the previous owner's calls of it that were never made
   (waiting in a running batch, or overdue from an ended one). Calls already made stay.
+- **Today's calls** (`queue_handed`): the leads given are in the person's queue at once, first,
+  with the reason *Assigned to you* (priority 6), at whatever open stage they are, so a Contacted
+  or Interested lead is called too. They get a batch of their own, slot *Assigned* (then
+  *Assigned +2*), that runs to the end of the day's last slot, or of the day when that is over.
+  Like any call, one not made becomes overdue. They count towards the day's limit, so the later
+  slots hand out fewer. A given lead leaves the queue when it is called, taken back, or its stage
+  changes after it was given (`CallQueue.still_handed`). Not queued: no phone, On Hold or closed,
+  a newer duplicate, already waiting there. `assign_leads` answers how many were `queued`. The
+  automatic hand-out (§14) does not do this: its leads come with the slots.
 - **Product:** the hub sets a lead's product with `bulk_set_lead_category` (`values.product`),
   which a head may already do for their department.
 - **Who:** the planners (§11). At most 500 leads a call. Only leads of the department, and only to
@@ -319,7 +328,8 @@ endpoints in `api/hub_leads.py`; tests `tests/test_call_batches.py`, `test_bd_fo
 - The department's campaign is a limit, not a default: a request or a person's focus only fills
   what it leaves open (before, a request replaced it).
 - Closing due follow-ups on a conversation keeps yesterday's finished work from coming back.
-- Today's calls is for new leads only (TASK-2026-01848, the owner's call): follow-ups, retries and
+- Today's calls is for new leads and those a manager gives by hand (§12), nothing else
+  (TASK-2026-01848, the owner's call; by hand added 2026-12-29): follow-ups, retries and
   quiet leads are followed up from the Follow-up list, so a batch is first calls. A duplicate is
   left out rather than refused: it was made before one lead per number, and the oldest lead keeps
   the client's history.
