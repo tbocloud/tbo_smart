@@ -17,6 +17,7 @@ from tbo_smart.lead_pipeline.statuses import (
 	PROPOSAL_SENT,
 	STATUS_NAMES,
 )
+from tbo_smart.sales.activities import CALL, add_event
 from tbo_smart.test_utils import (
 	age_lead,
 	change_lead_stage,
@@ -26,6 +27,7 @@ from tbo_smart.test_utils import (
 	enable_lead_quotations,
 	hours_from_now,
 	make_lead,
+	make_lead_change,
 	make_lead_meeting,
 	make_lead_note,
 	make_lead_source,
@@ -255,6 +257,60 @@ class TestLeadOverview(FrappeTestCase):
 		self.assertEqual(
 			[row["name"] for row in hub.list_leads(temperature="Hot", acting_user=BDE)["rows"]], [self.hot]
 		)
+
+	def test_activity_is_every_lead_created_or_worked_on_in_the_days(self):
+		def active(day):
+			rows = hub.list_leads(
+				metric="activity",
+				period="custom",
+				from_date=day,
+				to_date=day,
+				page_length=100,
+				acting_user=BDE,
+			)["rows"]
+			return {row["name"] for row in rows}
+
+		today, before = nowdate(), add_days(nowdate(), -3)
+		self.assertTrue(hub.get_options(acting_user=BDE)["can_filter_activity"])
+		moved, edited, scored = (make_lead(BDE, name) for name in ("Moved", "Edited", "Scored"))
+		for lead in (moved, edited, scored):
+			age_lead(lead, 40)
+		frappe.db.delete("TBO Lead Change", {"lead": ("in", [self.stale, moved, edited, scored])})
+		change_lead_stage(moved, CONTACTED)
+		make_lead_change(edited, BDE)
+		make_lead_change(scored, "Administrator")
+
+		worked = active(today)
+		# created today, noted, moved and edited by a person; not one only a background job changed
+		self.assertLessEqual({self.new, self.won, self.revived, moved, edited}, worked)
+		self.assertFalse({self.stale, scored, self.theirs} & worked)
+
+		set_stage_log_time(moved, 2, add_days(now_datetime(), -3))
+		frappe.db.delete("TBO Lead Change", {"lead": moved})
+		self.assertNotIn(moved, active(today))
+		self.assertEqual(active(before), {moved})
+
+	def test_called_is_every_lead_called_in_the_days(self):
+		def called(day):
+			rows = hub.list_leads(
+				view="called",
+				metric="called",
+				period="custom",
+				from_date=day,
+				to_date=day,
+				acting_user=BDE,
+			)["rows"]
+			return {row["name"] for row in rows}
+
+		now, before = now_datetime(), add_days(now_datetime(), -3)
+		for lead, times in ((self.new, (before, now)), (self.hot, (now,)), (self.theirs, (now,))):
+			for when in times:
+				add_event("Lead", lead, CALL, "Call", None, starts_on=when)
+			set_lead_values(lead, tbo_last_call_on=now)
+		# called again today, it is still among the leads called that day
+		self.assertEqual(called(str(getdate(before))), {self.new})
+		# a note alone (the revived lead) is no call
+		self.assertEqual(called(nowdate()), {self.new, self.hot})
 
 	def test_leads_entering_positive_or_follow_up_required(self):
 		# counted on entering the stage in the period, even once moved on

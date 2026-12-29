@@ -1350,6 +1350,14 @@ def age_lead(lead: str, days: int) -> None:
 	)
 
 
+def make_lead_change(lead: str, user: str) -> None:
+	"""A row of the lead change feed: `user` changed the lead now."""
+	change = frappe.get_doc(
+		{"doctype": "TBO Lead Change", "lead": lead, "change_type": "Lead", "at": now_datetime()}
+	).insert(ignore_permissions=True)
+	change.db_set("owner", user, update_modified=False)
+
+
 def set_stage_log_time(lead: str, idx: int, when) -> None:
 	"""Move one row of a lead's stage log (1 is the lead coming in) to `when`."""
 	frappe.db.set_value(
