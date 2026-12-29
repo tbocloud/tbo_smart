@@ -305,7 +305,8 @@ def get_options(acting_user: str | None = None) -> dict:
 	sales users), territories, industries, `can_find_prospects` and `prospecting` (providers, default
 	department and limits, for those who may find prospects), `outreach` (Outreach is on), `departments` (the active lead departments:
 	{name, lead_type, is_active, is_head, is_member} for the acting user) and `lead_types`.
-	`can_filter_assigned_to`: list_leads takes `assigned_to` (an older site ignores it)."""
+	`can_filter_assigned_to`: list_leads takes `assigned_to` (an older site ignores it);
+	`can_assign_leads`: bulk_update_leads takes `assign_to` (an older site refuses it)."""
 	with acting_as(acting_user):
 		prospecting = prospect_runs.options()
 		return {
@@ -320,6 +321,7 @@ def get_options(acting_user: str | None = None) -> dict:
 			# MyOperator click-to-call for the acting user (docs/telephony-myoperator.md)
 			"can_call": can_call(),
 			"can_filter_assigned_to": True,
+			"can_assign_leads": True,
 			# the Business overview is for System Manager and the TBO Management role only
 			"can_view_business": can_view_business(),
 			# Find prospects (docs/prospecting.md): managers and department heads, while it is on
@@ -1695,9 +1697,10 @@ def bulk_set_lead_category(leads: list | str, values: dict | str, acting_user: s
 @frappe.whitelist(methods=["POST"])
 def bulk_update_leads(leads: list | str, values: dict | str, acting_user: str | None = None) -> dict:
 	"""Bulk edit: set `lead_owner`, `stage` (with `lost_reason` for Closed – Lost; not Closed – Won
-	or Proposal Sent), `source`, `segment`, `city`, `next_follow_up` and/or the categories on up to
-	500 leads: {updated, skipped: [{name, reason}]}. A System Manager or Sales Manager; categories
-	alone follow bulk_set_lead_category (bulk_edit.bulk_update)."""
+	or Proposal Sent), `source`, `segment`, `city`, `next_follow_up` and/or the categories, and
+	assign them to one more person (`assign_to`; the owner stays), on up to 500 leads:
+	{updated, skipped: [{name, reason}]}. A System Manager or Sales Manager; categories alone
+	follow bulk_set_lead_category (bulk_edit.bulk_update)."""
 	with acting_as(acting_user):
 		return bulk_edit.bulk_update(leads, parse_data(values))
 

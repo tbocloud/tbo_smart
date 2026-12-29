@@ -697,8 +697,11 @@ duplicates); only district is new (`lead_pipeline/lead_category.py`, the field i
   lead's modified time moves; no stage rules run).
 - **`bulk_update_leads(leads, values)`** (Bulk edit, `sales/bulk_edit.py`): the hub's one bulk
   form. `values` holds any of `lead_owner`, `stage`, `lost_reason`, `source`, `segment`, `city`,
-  `next_follow_up` and the categories above; only those are set and `""` clears one (not the
-  owner or the stage). With categories alone it is `bulk_set_lead_category`, its rules included
+  `next_follow_up`, `assign_to` and the categories above; only those are set and `""` clears one
+  (not the owner, the stage or `assign_to`). `assign_to` (a user, checked like the owner) adds
+  that person to those the lead is assigned to, with an undated assignment that tells them; the
+  owner and the others stay, and a lead already assigned to them is in `skipped`. `get_options`
+  says it is taken with `can_assign_leads`. With categories alone it is `bulk_set_lead_category`, its rules included
   (a head may set the product). Anything else needs a System Manager or Sales Manager, and the
   values are checked once before any lead changes: the owner as Assign to allows, the stage a
   known one (`lost_reason` required for Closed – Lost and refused otherwise; Closed – Won and
@@ -1686,6 +1689,8 @@ named company's when the call names one; HR alone does not.
 
 ## Changelog
 
+- **v1.65 (2026-12-29):** `bulk_update_leads` takes `assign_to` (a user): one more person on the
+  leads, the owner unchanged (§2.14); `get_options` says so with `can_assign_leads`.
 - **v1.64 (2026-12-28):** `get_hr_delete_plan`, and `act_on_hr_doc`'s `plan_key`: a Job Applicant
   or a Job Opening is deleted with all that was made while hiring, or not at all (§2.39).
 - **v1.63 (2026-12-28):** `list_leads` takes `assigned_to` (a user) and keeps the leads assigned to
