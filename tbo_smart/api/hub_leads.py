@@ -305,7 +305,9 @@ def get_options(acting_user: str | None = None) -> dict:
 	sales users), territories, industries, `can_find_prospects` and `prospecting` (providers, default
 	department and limits, for those who may find prospects), `outreach` (Outreach is on), `departments` (the active lead departments:
 	{name, lead_type, is_active, is_head, is_member} for the acting user) and `lead_types`.
-	`can_filter_assigned_to`: list_leads takes `assigned_to` (an older site ignores it);
+	`can_filter_assigned_to`: list_leads takes `assigned_to` (an older site ignores it).
+	`can_filter_activity`: list_leads takes the `activity` and `called` metrics (an older site
+	refuses them).
 	`can_assign_leads`: bulk_update_leads takes `assign_to` (an older site refuses it)."""
 	with acting_as(acting_user):
 		prospecting = prospect_runs.options()
@@ -322,6 +324,7 @@ def get_options(acting_user: str | None = None) -> dict:
 			"can_call": can_call(),
 			"can_filter_assigned_to": True,
 			"can_assign_leads": True,
+			"can_filter_activity": True,
 			# the Business overview is for System Manager and the TBO Management role only
 			"can_view_business": can_view_business(),
 			# Find prospects (docs/prospecting.md): managers and department heads, while it is on

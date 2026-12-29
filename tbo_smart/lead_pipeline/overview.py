@@ -41,9 +41,9 @@ from tbo_smart.lead_pipeline.statuses import (
 	PROPOSAL_SENT,
 	STATUSES,
 )
-from tbo_smart.sales import DEAL, LEAD_LINK
+from tbo_smart.sales import DEAL, LEAD_LINK, change_log
+from tbo_smart.sales.activities import CALL, DONE, OPEN
 from tbo_smart.sales.activities import CANCELLED as TASK_CANCELLED
-from tbo_smart.sales.activities import DONE, OPEN
 from tbo_smart.smart_leads import ai_leads_enabled
 from tbo_smart.smart_leads.migration import NOTE_TITLE_PREFIX
 from tbo_smart.telephony.calls import calls_by_agent
@@ -63,6 +63,8 @@ METRICS = (
 	"open",
 	"positive",
 	"follow_up_required",
+	"activity",
+	"called",
 )
 # the metrics that count the leads entering one stage in the range (its stage log)
 STAGE_METRICS = {"positive": POSITIVE, "follow_up_required": FOLLOW_UP_REQUIRED}
@@ -73,6 +75,8 @@ AI_METRICS = {
 	"stage_suggested": lambda Lead: Lead.tbo_ai_stage.isnotnull() & (Lead.tbo_ai_stage != ""),
 }
 DEFAULT_STALE_DAYS = 21
+# who background jobs and webhooks run as: their changes are nobody working a lead
+SYSTEM_USERS = ("Administrator", "Guest")
 # the funnel's steps: how far along the pipeline a lead created in the range got; "meeting" is
 # a meeting held (First Meeting Completed or later), as the "meetings" figure counts
 FUNNEL = (
@@ -184,6 +188,10 @@ class LeadOverview(PipelineDashboard):
 			return self.meeting_leads()
 		if metric == "quotations":
 			return self.quotation_leads()
+		if metric == "activity":
+			return list(self.active_leads())
+		if metric == "called":
+			return list(self.called_leads())
 		if metric in ("won", "lost"):
 			return [row.name for row in self.closed_rows(metric.title())]
 		if metric == "stale":
@@ -310,10 +318,14 @@ class LeadOverview(PipelineDashboard):
 
 	def touched(self, since, until=None) -> dict:
 		"""{lead: owner} of the leads in scope touched from `since` (to `until`)."""
-		Lead = self.Lead
 		names = set()
 		for query in self.touched_query(since, until):
 			names.update(query.run(pluck=True))
+		return self.in_scope(names)
+
+	def in_scope(self, names: set) -> dict:
+		"""{lead: owner} of those of `names` in scope."""
+		Lead = self.Lead
 		if not names:
 			return {}
 		return dict(
@@ -326,6 +338,39 @@ class LeadOverview(PipelineDashboard):
 
 	def contacted_leads(self) -> dict:
 		return self.touched(self.from_date, self.end)
+
+	def active_leads(self) -> dict:
+		"""{lead: owner} of the leads anything happened on in the range: created, touched, or
+		changed by a person in any other way (a field edited, a follow-up set, a file, a proposal).
+		Those other changes come from the lead change feed, which keeps `change_log.KEEP_DAYS`
+		days; an older range has the created and touched leads only."""
+		Change = frappe.qb.DocType(change_log.DOCTYPE)
+		changed = (
+			frappe.qb.from_(Change)
+			.select(Change.lead)
+			.distinct()
+			.where(self.in_range(Change.at) & Change.owner.notin(SYSTEM_USERS))
+		).run(pluck=True)
+		return {**self.created_leads(), **self.contacted_leads(), **self.in_scope(set(changed))}
+
+	def called_leads(self) -> dict:
+		"""{lead: owner} of the leads called in the range, whatever the call's result and whether or
+		not they were called again since."""
+		Event = frappe.qb.DocType("Event")
+		Participant = frappe.qb.DocType("Event Participants")
+		called = (
+			frappe.qb.from_(Event)
+			.join(Participant)
+			.on((Participant.parent == Event.name) & (Participant.parenttype == "Event"))
+			.select(Participant.reference_docname)
+			.distinct()
+			.where(
+				(Participant.reference_doctype == "Lead")
+				& (Event.event_category == CALL)
+				& self.in_range(Event.starts_on)
+			)
+		).run(pluck=True)
+		return self.in_scope(set(called))
 
 	def stale_leads(self) -> set:
 		"""Open leads nobody touched for `lead_stale_days`, counted from their creation when never
