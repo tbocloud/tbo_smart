@@ -1633,6 +1633,22 @@ class TestMaster(ProposalTestCase):
 		)
 
 
+class TestMarketingServices(ProposalTestCase):
+	def test_strategy_offers_the_services_only(self):
+		smart_setup.add_marketing_services()
+		names = [name for name, _description, _services in seed.MARKETING_SERVICES]
+		offered = [row.module_name for row in builder.catalogue(seed.STRATEGY)]
+		self.assertEqual([name for name in offered if name in names], names)
+		self.assertFalse(set(offered) & set(seed.OLD_STRATEGY_MODULES))
+		self.assertFalse(set(names) & {r.module_name for r in builder.catalogue("ERPNext Implementation")})
+
+	def test_an_edited_price_is_kept(self):
+		smart_setup.add_marketing_services()
+		frappe.db.set_value("TBO Proposal Module", "SEO", "default_price", 12000)
+		smart_setup.add_marketing_services()
+		self.assertEqual(frappe.db.get_value("TBO Proposal Module", "SEO", "default_price"), 12000)
+
+
 class TestChatFeedback(ProposalTestCase):
 	"""The live test's findings: the website step's errors in words; users and companies can be
 	Unlimited."""

@@ -259,6 +259,14 @@ Selling & CRM, Buying, Stock & Inventory, Manufacturing, Projects & Timesheets, 
 Website & Portal, Flutter Mobile App, Web Application, Admin Panel, Reports & Dashboards,
 Integrations, Data Migration, Training. **Prices start at 0**: the owner sets them or links Items.
 
+The Digital Marketing strategy's modules are the 8 headings of the owner's **services master list**
+of 2026-12-28 (`MARKETING_SERVICES` in `proposal_templates.py`): Strategy and research, Paid
+advertising, Social media, Creative and content, SEO, Website and conversion, Email and messaging,
+Analytics and reporting. Each has one price; the services under a heading in the list are its
+features, scope and deliverables, so trim them on a proposal that covers fewer. The patch
+`marketing_services` adds them to existing sites, switches off the three modules they replace and
+makes the template ask for modules, unless its modules were edited.
+
 **Draft with AI** (`draft_library_module`, editors, feature **Proposal module draft**): library
 upkeep, once per module: the AI drafts the module's text from its name and current text; the
 draft is returned for the editor to review and save (nothing is saved by the call).

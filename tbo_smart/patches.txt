@@ -21,3 +21,4 @@ tbo_smart.patches.v1.scrub_bonvoice_account_id
 tbo_smart.patches.v1.reread_bonvoice_click_to_calls
 tbo_smart.patches.v1.create_department_lead_stages
 tbo_smart.patches.v1.fill_lead_company
+tbo_smart.patches.v1.marketing_services
