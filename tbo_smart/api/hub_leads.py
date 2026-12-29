@@ -2013,7 +2013,8 @@ def assign_leads(
 ) -> dict:
 	"""Give a member the `leads` named (moving them from whoever had them), or else the next
 	`count` unassigned open leads (of `product`, `industry` and `district`). At most 500.
-	{assigned, skipped: [{name, reason}]}. Same people as get_call_plans."""
+	{assigned, queued, skipped: [{name, reason}]}: `queued` are in the member's Today's calls now.
+	Same people as get_call_plans."""
 	with acting_as(acting_user):
 		return call_handout.assign_leads(department, user, leads, count, product, industry, district)
 

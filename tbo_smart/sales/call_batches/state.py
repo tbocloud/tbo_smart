@@ -4,7 +4,7 @@ import frappe
 from frappe.utils import add_to_date, get_datetime, getdate, now_datetime
 
 from tbo_smart.lead_pipeline.statuses import NEW_LEAD, STATUS_NAMES
-from tbo_smart.sales.call_batches import ACTIVE, ANSWERED, BATCH, ITEM, OVERDUE_DAYS
+from tbo_smart.sales.call_batches import ACTIVE, ANSWERED, BATCH, HANDED, ITEM, OVERDUE_DAYS
 from tbo_smart.sales.duplicates import newer_duplicates
 
 ITEM_FIELDS = (
@@ -81,7 +81,8 @@ class CallQueue:
 	"""`pending` are due now, `scheduled` come back later in a running batch, `overdue` belong to a
 	batch whose slot is over. Overdue lasts OVERDUE_DAYS days and lists a lead once (its latest
 	missed call); a lead that is in the queue again, or was called since, is not listed overdue. A
-	call is listed only while its lead is a new lead to call (see `dropped_leads`)."""
+	call is listed only while its lead is a new lead to call, or was given by hand (see
+	`dropped_leads`)."""
 
 	def __init__(self, user: str, now=None):
 		self.user, self.now = user, get_datetime(now) if now else now_datetime()
@@ -127,18 +128,43 @@ class CallQueue:
 	def dropped_leads(self) -> set[str]:
 		"""The leads of the calls not made yet that are no longer new leads to call: moved past New
 		Lead (by a call, which moves No answer and Busy to Not Responding too, or by anyone from any
-		page), or a newer duplicate of another lead (`newer_duplicates`)."""
+		page), or a newer duplicate of another lead (`newer_duplicates`). A lead given by hand is
+		listed at the stage it had then, until that stage changes."""
 		waiting = list({row.lead for row in self.rows if not row.outcome})
 		if not waiting:
 			return set()
 		moved = frappe.get_all(
 			"Lead", filters={"name": ("in", waiting), "tbo_stage": ("!=", NEW_LEAD)}, pluck="name"
 		)
-		return set(moved) | newer_duplicates(waiting)
+		return (set(moved) - self.still_handed(moved)) | newer_duplicates(waiting)
+
+	def still_handed(self, leads: list[str]) -> set[str]:
+		"""The leads of `leads` given to the person by hand whose stage is the one they had then."""
+		moved = set(leads)
+		handed = {}
+		for row in self.rows:  # by batch start, so the last time it was given counts
+			if row.priority == HANDED and not row.outcome and row.lead in moved:
+				handed[row.lead] = get_datetime(row.starts_at)
+		if not handed:
+			return set()
+		changes = frappe.get_all(
+			"TBO Stage Change",
+			filters={
+				"parenttype": "Lead",
+				"parent": ("in", list(handed)),
+				"changed_on": (">", min(handed.values())),
+			},
+			fields=["parent", "changed_on"],
+		)
+		return set(handed) - {
+			change.parent for change in changes if get_datetime(change.changed_on) > handed[change.parent]
+		}
 
 	@staticmethod
 	def queue_order(row) -> tuple:
-		return (row.priority or 9, get_datetime(row.retry_at or row.starts_at))
+		# what a manager gave by hand is called first
+		rank = 0 if row.priority == HANDED else row.priority or 9
+		return (rank, get_datetime(row.retry_at or row.starts_at))
 
 	@staticmethod
 	def retry_order(row):
