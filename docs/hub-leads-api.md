@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.58
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.59
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -110,6 +110,7 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 | `log_message_sent` | POST | `name`, `channel`, `text`, `acting_user` | the new timeline `Item` (an activity by the acting user); channel email moves a New Lead to Email Sent (lead-pipeline.md §2) |
 | `get_my_calls` | GET | `acting_user` | MyCalls (§2.13) |
 | `get_member_calls` | GET | `user`, `acting_user` | MyCalls of `user`, read-only (no actions) + `member` {user, full_name} + `called` [Call + outcome, called_at, note]; planners and viewers of their department only (call-batches.md §11) |
+| `get_member_call_history` | GET | `user`, `department`, `from_date`, `to_date`, `with_calls?`, `acting_user` | the leads handed to `user` on those days (at most 92) and how many they called: `{user, department, from_date, to_date, totals: {size, called, connected}, days: [{date, size, called, connected}]}`, newest day first; `with_calls` adds `calls` [Call + outcome (null: not called), called_at, note]; planners and viewers of the department only (call-batches.md §11) |
 | `set_calling_focus` | POST | `department?`, `product?`, `district?`, `acting_user` | `{focus, label, message, next_batch}` (§2.21) |
 | `get_next_batch` | POST | `department?`, `industry?`, `state?`, `district?`, `product?`, `acting_user` | `{created, reason, batch?, slot?, size?}` (§2.13) |
 | `record_call_outcome` | POST | `batch_item`, `outcome`, `note?`, `callback_at?`, `acting_user` | `{item, outcome, retry_at}` (§2.13) |
@@ -1711,6 +1712,8 @@ named company's when the call names one; HR alone does not.
   the lead is only what was entered before.
 - **v1.59 (2026-12-27):** `get_hr_doc` lays out, and `save_hr_doc` takes, a record's photo field
   although the desk hides it (an Employee's `image`, §2.39).
+- **v1.59 (2026-12-30):** `get_member_call_history`: the leads handed to a member on past days and
+  how many they called (call-batches.md §11).
 - **v1.58 (2026-12-27):** `save_joining_details` keeps what a person who accepted an offer filled in
   (new doctype TBO Joining Details), and an Employee made from the offer or its onboarding starts
   with it (§2.39).

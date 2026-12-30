@@ -221,6 +221,64 @@ class TestCallPlans(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			reads.get_member_calls(BD)
 
+	def test_a_members_past_days_count_what_was_handed_out_and_called(self):
+		called = make_callable_lead(BD, "Plan Called", GROWTHX)
+		missed = make_callable_lead(BD, "Plan Missed", GROWTHX)
+		older = make_callable_lead(BD, "Plan Older", GROWTHX)
+		retried = make_call_batch(
+			BD, GROWTHX, [called, missed], days_ago=20, status="Closed", outcomes={called: "Not answered"}
+		)
+		batch = frappe.get_doc("TBO Call Batch", retried)
+		batch.append(
+			"items", {"lead": called, "is_repeat": 1, "outcome": "Connected", "called_at": batch.ends_at}
+		)
+		# a retry nobody made is not another lead handed out
+		batch.append("items", {"lead": missed, "is_repeat": 1})
+		batch.save(ignore_permissions=True)
+		make_call_batch(BD, GROWTHX, [older], days_ago=22, status="Closed")
+		make_call_batch(BD, GROWTHX, [older], days_ago=40, status="Closed")
+		make_call_batch(OTHER_BD, GROWTHX, [older], days_ago=20, status="Closed")
+		make_call_batch(BD, STAYVEX, [older], days_ago=20, status="Closed")
+		day, before = (str(add_days(getdate(), -ago)) for ago in (20, 22))
+
+		frappe.set_user(HEAD)
+		history = reads.get_member_call_history(BD, GROWTHX, before, day)
+		self.assertEqual(
+			history["days"],
+			[
+				{"date": day, "size": 2, "called": 1, "connected": 1},
+				{"date": before, "size": 1, "called": 0, "connected": 0},
+			],
+		)
+		self.assertEqual(history["totals"], {"size": 3, "called": 1, "connected": 1})
+		self.assertNotIn("calls", history)
+
+		calls = reads.get_member_call_history(BD, GROWTHX, day, day, with_calls=1)["calls"]
+		self.assertEqual(
+			[(call["lead"], call["outcome"], call["is_repeat"]) for call in calls],
+			[(called, "Not answered", 0), (missed, None, 0), (called, "Connected", 1)],
+		)
+
+	def test_past_days_are_for_the_departments_planners_and_viewers(self):
+		day = str(add_days(getdate(), -20))
+		for user in (BD, OUTSIDER):
+			frappe.set_user(user)
+			with self.assertRaises(frappe.PermissionError):
+				reads.get_member_call_history(BD, GROWTHX, day, day)
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc("TBO Lead Department", GROWTHX)
+		doc.append("viewers", {"user": OUTSIDER})
+		doc.save(ignore_permissions=True)
+		frappe.set_user(OUTSIDER)
+		self.assertEqual(reads.get_member_call_history(BD, GROWTHX, day, day)["days"], [])
+		for from_date, to_date in (
+			(day, None),
+			(day, add_days(day, -1)),
+			(add_days(day, -reads.MAX_HISTORY_DAYS), day),
+		):
+			with self.assertRaises(frappe.ValidationError):
+				reads.get_member_call_history(BD, GROWTHX, from_date, to_date)
+
 	def test_viewers_are_saved_and_listed_with_the_department(self):
 		frappe.set_user(MANAGER)
 		saved = departments.save_department({"viewers": [OUTSIDER, OUTSIDER]}, GROWTHX)

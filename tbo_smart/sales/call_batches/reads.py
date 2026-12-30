@@ -3,7 +3,7 @@ managers' report."""
 
 import frappe
 from frappe import _
-from frappe.utils import cint, get_datetime, getdate, now_datetime
+from frappe.utils import add_days, cint, date_diff, get_datetime, getdate, now_datetime
 
 from tbo_smart.sales import departments as lead_departments
 from tbo_smart.sales import numbers, products
@@ -13,6 +13,7 @@ from tbo_smart.sales.call_batches import (
 	BATCH,
 	CAMPAIGN_COLUMNS,
 	HANDED,
+	OVERDUE_DAYS,
 	batch_departments,
 	is_off_today,
 	overdue_limit,
@@ -26,6 +27,8 @@ from tbo_smart.sales.call_batches.state import CallQueue, item_rows, reached_lea
 from tbo_smart.telephony.calls import can_call
 
 NOTE_CHARS = 240
+# the longest stretch of someone's past calls read at once
+MAX_HISTORY_DAYS = 92
 
 
 def main_number(lead, usable: list | None) -> str | None:
@@ -155,17 +158,7 @@ def get_member_calls(user: str) -> dict:
 			key=lambda row: get_datetime(row.called_at or row.starts_at),
 			reverse=True,
 		)
-		summaries = lead_summaries(list(dict.fromkeys(row.lead for row in done)))
-		calling = products.calling_for([row.lead for row in done])
-		called = [
-			{
-				**serialize_row(row, summaries, calling),
-				"outcome": row.outcome,
-				"called_at": row.called_at,
-				"note": row.note or None,
-			}
-			for row in done
-		]
+		called = calls_with_results(done)
 	return {
 		**view,
 		"member": {"user": user, "full_name": frappe.utils.get_fullname(user)},
@@ -175,6 +168,68 @@ def get_member_calls(user: str) -> dict:
 		"next_slot": None,
 		"focus_options": [],
 	}
+
+
+def calls_with_results(rows: list) -> list[dict]:
+	"""`rows` as calls, each with its outcome (None: not called), called_at and note."""
+	names = list(dict.fromkeys(row.lead for row in rows))
+	summaries = lead_summaries(names)
+	calling = products.calling_for(names)
+	return [
+		{
+			**serialize_row(row, summaries, calling),
+			"outcome": row.outcome or None,
+			"called_at": row.called_at,
+			"note": row.note or None,
+		}
+		for row in rows
+	]
+
+
+def get_member_call_history(user: str, department: str, from_date, to_date, with_calls=0) -> dict:
+	"""The leads handed to `user` in `department` from `from_date` to `to_date` (at most
+	MAX_HISTORY_DAYS days) and how many they called, for whoever plans or views the department:
+	{user, department, from_date, to_date, totals: {size, called, connected}, days: [{date, size,
+	called, connected}]}, the newest day first, only the days with leads. Counted as the batches
+	report counts them: by the day the lead was handed out, a retry not as another lead.
+	`with_calls` adds `calls`: each lead handed out, called or not, and the retries made, in the
+	order handed out (calls_with_results)."""
+	from tbo_smart.sales.call_batches.plans import planned_department
+
+	planned_department(department, view=True)
+	user = (user or "").strip()
+	if not user or not from_date or not to_date:
+		frappe.throw(_("Pick a person and both dates."))
+	start, end = getdate(from_date), getdate(to_date)
+	if end < start:
+		frappe.throw(_("The end date is before the start date."))
+	if date_diff(end, start) >= MAX_HISTORY_DAYS:
+		frappe.throw(_("Pick at most {0} days.").format(MAX_HISTORY_DAYS))
+	if end >= getdate(add_days(getdate(), -OVERDUE_DAYS)):
+		# calls logged another way still land on the batches of these days
+		sync_calls(user)
+	rows = item_rows({"user": user, "department": department}, since=start, until=end)
+	reached = reached_leads(rows)
+	days: dict[str, dict] = {}
+	for row in rows:
+		if row.is_repeat:
+			continue
+		date = str(getdate(row.batch_date))
+		day = days.setdefault(date, {"date": date, "size": 0, "called": 0, "connected": 0})
+		day["size"] += 1
+		day["called"] += 1 if row.outcome else 0
+		day["connected"] += 1 if (row.batch, row.lead) in reached else 0
+	result = {
+		"user": user,
+		"department": department,
+		"from_date": str(start),
+		"to_date": str(end),
+		"totals": {key: sum(day[key] for day in days.values()) for key in ("size", "called", "connected")},
+		"days": sorted(days.values(), key=lambda day: day["date"], reverse=True),
+	}
+	if cint(with_calls):
+		result["calls"] = calls_with_results([row for row in rows if row.outcome or not row.is_repeat])
+	return result
 
 
 def queue_view(user: str, off_reason: str) -> dict:
