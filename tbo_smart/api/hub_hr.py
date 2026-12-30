@@ -1320,7 +1320,11 @@ def get_hr_file(file_url: str, acting_user: str | None = None) -> None:
 		if not name:
 			frappe.throw(_("The file isn't there."), frappe.DoesNotExistError)
 		file = frappe.get_doc("File", name)
-		if file.attached_to_doctype and file.attached_to_doctype not in RECORD_DOCTYPES:
+		if (
+			file.attached_to_doctype
+			and file.attached_to_doctype not in RECORD_DOCTYPES
+			and not is_employee_photo(file_url)
+		):
 			frappe.throw(_("That file isn't open to the hub."), frappe.PermissionError)
 		if not file.is_downloadable():
 			frappe.throw(_("You may not read that file."), frappe.PermissionError)
@@ -1331,6 +1335,12 @@ def get_hr_file(file_url: str, acting_user: str | None = None) -> None:
 	frappe.local.response.content_type = TYPES.get(extension, "application/octet-stream")
 	frappe.local.response.display_content_as = "attachment"
 	frappe.local.response.type = "download"
+
+
+def is_employee_photo(file_url: str) -> bool:
+	"""Whether the file is the photo of an employee the user may read. One sent from the mobile app
+	stays attached to its TBO Photo Change Request, not to the Employee."""
+	return bool(frappe.get_list("Employee", filters={"image": file_url}, limit=1))
 
 
 @frappe.whitelist(methods=["POST"])

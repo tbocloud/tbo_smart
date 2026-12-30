@@ -7,6 +7,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate
 
 from tbo_smart.api import hub_hr as hr
+from tbo_smart.api.mobile import people
 from tbo_smart.test_utils import (
 	call_in_company,
 	ensure_expense_claim_payable_account,
@@ -14,6 +15,7 @@ from tbo_smart.test_utils import (
 	make_company,
 	make_designation,
 	make_expense_claim_type,
+	make_image_bytes,
 	make_interview,
 	make_interview_feedback,
 	make_job_offer,
@@ -606,6 +608,21 @@ class TestHubHr(FrappeTestCase):
 		saved = hr.save_hr_doc({**page["doc"], "image": made["file_url"]}, acting_user=HR_MANAGER)
 		self.assertEqual(saved["doc"]["image"], made["file_url"])
 		self.assertEqual(frappe.db.get_value("Employee", self.worker, "image"), made["file_url"])
+
+	def test_a_photo_sent_from_the_mobile_app_opens_once_it_is_the_employees(self):
+		content = make_image_bytes(size=(7, 5))
+		frappe.set_user(WORKER)
+		request = people.request_photo_change("me.png", base64.b64encode(content).decode())
+		frappe.set_user(HUB)
+		with self.assertRaises(frappe.PermissionError):
+			hr.get_hr_file(request["image"], acting_user=HR_MANAGER)
+		# what approving it does
+		frappe.db.set_value("Employee", self.worker, "image", request["image"])
+		hr.get_hr_file(request["image"], acting_user=HR_MANAGER)
+		self.assertEqual(frappe.local.response.filecontent, content)
+		self.assertEqual(frappe.local.response.content_type, "image/png")
+		with self.assertRaises(frappe.PermissionError):
+			hr.get_hr_file(request["image"], acting_user=SELLER)
 
 	def test_fetched_values_and_links_go_by_what_the_user_may_read(self):
 		values = hr.get_hr_link_values("Employee", self.worker, ["employee_name", "ctc"], acting_user=HR_USER)
