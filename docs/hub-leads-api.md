@@ -1564,7 +1564,8 @@ record and can be created from its list where the user has create permission.
   with `message`: what HRMS said, as text (a long run may go on in the background). `get_hr_doc`
   lists the buttons open to the user now as `methods: [{method, label}]`.
 - **`get_hr_file(file_url)`** (GET): the file itself (a download, not JSON), when the user may
-  read it on the desk and it belongs to a record the hub reaches (or to none).
+  read it on the desk and it belongs to a record the hub reaches (or to none), or is the photo of
+  an employee they may read (one sent from the mobile app belongs to its TBO Photo Change Request).
 
 - **`save_joining_details(job_offer, details)`** (POST; `details` `{field: value}`): what the person
   who accepted the offer filled in on the hub's public page, kept in **TBO Joining Details** (one per
@@ -1718,6 +1719,8 @@ named company's when the call names one; HR alone does not.
 
 ## Changelog
 
+- **v1.69 (2026-12-30):** `get_hr_file` serves an employee's photo sent from the mobile app, which
+  was refused as it is attached to its photo request (§2.39).
 - **v1.68 (2026-12-30):** `create_lead_customer`, and the lead's `customer` and
   `can_create_customer`: a lead's Customer made (or linked, for a repeat client) once its proposal
   has gone and it is in Proposal Sent (§2.41).
