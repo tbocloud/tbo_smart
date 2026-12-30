@@ -258,7 +258,7 @@ Overview = {period, from_date, to_date, stages_on (null: now), scope ("own" | "t
 | `hot` | open leads that are Hot or Positive / Interested, now |
 | `positive` / `follow_up_required` | leads that entered Positive / Interested / Follow-up Required in the period (stage log), each once, wherever they are now; the hub's Sales targets count them |
 | `activity` (a `list_leads` metric only, no figure) | leads anything happened on in the period: created (imports included), contacted as above, or changed by a person in any other way (a field, a follow-up set, a file, a proposal), from the lead change feed (§2.32). Changes made by background jobs and webhooks (Administrator, Guest) don't count. The feed keeps 30 days, so an older period has the created and contacted leads only |
-| `called` (a `list_leads` metric only, no figure) | leads with a call in the period (its Event), whatever its result, even when called again since; `view=called` with dates and no metric goes by the last call only |
+| `called` (a `list_leads` metric only, no figure) | leads with a call in the period (its Event), whatever its result, even when called again since, of all the leads the acting user may see (an unowned one, or one only assigned to them, included); `view=called` with dates and no metric goes by the last call only |
 | `open`, `open_value`, `pipeline` | leads in each stage now and their latest quotations' total (`tbo_is_latest`). With `stages_on`, each lead at the last stage its stage log holds by the end of that day (the log's first row is the lead coming in, so a lead whose log starts later is left out; a lead with no log counts at its stage now if created by then); owners and the quotations' total are today's. The hub's Sales reports ask for a past month's last day (2026-12-15) |
 | `funnel` | of the leads created in the period, how many reached Contacted, a meeting held (First Meeting Completed or later), Proposal Sent, Closed – Won (from the stage log; a skipped stage counts as passed) |
 | `win_rate`, `conversion_rate` | won of won + lost; created in the period and won now |
@@ -1692,6 +1692,8 @@ named company's when the call names one; HR alone does not.
 
 ## Changelog
 
+- **v1.67 (2026-12-30):** `list_leads`' `called` metric keeps every called lead the acting user may
+  see, not only those owned in their sales scope (§2.4).
 - **v1.66 (2026-12-29):** `bulk_update_leads` takes `assign_to` (a user): one more person on the
   leads, the owner unchanged (§2.14); `get_options` says so with `can_assign_leads`.
 - **v1.65 (2026-12-29):** the `activity` (leads created, contacted or changed in the
