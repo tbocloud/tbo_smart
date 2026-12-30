@@ -191,7 +191,7 @@ class LeadOverview(PipelineDashboard):
 		if metric == "activity":
 			return list(self.active_leads())
 		if metric == "called":
-			return list(self.called_leads())
+			return self.called_leads()
 		if metric in ("won", "lost"):
 			return [row.name for row in self.closed_rows(metric.title())]
 		if metric == "stale":
@@ -353,12 +353,14 @@ class LeadOverview(PipelineDashboard):
 		).run(pluck=True)
 		return {**self.created_leads(), **self.contacted_leads(), **self.in_scope(set(changed))}
 
-	def called_leads(self) -> dict:
-		"""{lead: owner} of the leads called in the range, whatever the call's result and whether or
-		not they were called again since."""
+	def called_leads(self) -> list[str]:
+		"""The leads called in the range, whatever the call's result and whether or not they were
+		called again since. Not kept to the scope's owners: no figure counts them, and the list
+		they are for shows every lead the user may see, one without an owner or only assigned to
+		them included."""
 		Event = frappe.qb.DocType("Event")
 		Participant = frappe.qb.DocType("Event Participants")
-		called = (
+		return (
 			frappe.qb.from_(Event)
 			.join(Participant)
 			.on((Participant.parent == Event.name) & (Participant.parenttype == "Event"))
@@ -370,7 +372,6 @@ class LeadOverview(PipelineDashboard):
 				& self.in_range(Event.starts_on)
 			)
 		).run(pluck=True)
-		return self.in_scope(set(called))
 
 	def stale_leads(self) -> set:
 		"""Open leads nobody touched for `lead_stale_days`, counted from their creation when never

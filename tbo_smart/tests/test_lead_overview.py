@@ -311,6 +311,9 @@ class TestLeadOverview(FrappeTestCase):
 		self.assertEqual(called(str(getdate(before))), {self.new})
 		# a note alone (the revived lead) is no call
 		self.assertEqual(called(nowdate()), {self.new, self.hot})
+		# someone else's lead assigned to them is on their list, so the day has it too
+		make_lead_task(self.theirs, nowdate(), BDE)
+		self.assertEqual(called(nowdate()), {self.new, self.hot, self.theirs})
 
 	def test_leads_entering_positive_or_follow_up_required(self):
 		# counted on entering the stage in the period, even once moved on
