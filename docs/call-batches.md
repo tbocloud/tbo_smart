@@ -215,6 +215,13 @@ instead plan each member (hub: Leads, **Assign leads**): the **product** they ar
   `get_my_calls` builds it (`queue_view`, synced first), with nothing to act on (`can_call`
   false, no next batch, no focus choices), plus `member` and `called`: the day's calls made,
   newest first, with their outcome, time and note. Anyone else gets PermissionError.
+- **A member's past days:** `get_member_call_history(user, department, from_date, to_date,
+  with_calls)` gives the same planners and viewers, per day (newest first, at most
+  `MAX_HISTORY_DAYS` = 92 days), the leads handed to the person in that department, how many they
+  called and how many answered, counted by the day handed out as the batches report counts them
+  (§6), and the totals. `with_calls` adds each lead handed out, called or not, and the retries made,
+  with the outcome, time and note. A lead taken back before it was called is not there: taking it
+  back deletes the call (`handout.drop_from_batches`, §12).
 - **When:** from the next slot or the next batch asked for; batches already handed out stay.
   Clearing a plan hands the department's sizes again.
 - **Not enough leads:** a batch takes what there is (the person's own leads first, then

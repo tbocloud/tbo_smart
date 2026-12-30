@@ -26,9 +26,10 @@ def reached_leads(rows: list) -> set[tuple[str, str]]:
 	return {(row.batch, row.lead) for row in rows if row.outcome in ANSWERED}
 
 
-def item_rows(batch_filters: dict, since=None) -> list[frappe._dict]:
-	"""The items of the batches matching `batch_filters` (and dated `since` or later), each with its
-	batch's name, slot, department, user, status and window, in batch then list order."""
+def item_rows(batch_filters: dict, since=None, until=None) -> list[frappe._dict]:
+	"""The items of the batches matching `batch_filters` (and dated `since` or later, `until` or
+	earlier), each with its batch's name, slot, department, user, status and window, in batch then
+	list order."""
 	Batch, Item = frappe.qb.DocType(BATCH), frappe.qb.DocType(ITEM)
 	query = (
 		frappe.qb.from_(Item)
@@ -53,6 +54,8 @@ def item_rows(batch_filters: dict, since=None) -> list[frappe._dict]:
 		query = query.where(Batch[field].isin(list(value)) if many else Batch[field] == value)
 	if since:
 		query = query.where(Batch.batch_date >= getdate(since))
+	if until:
+		query = query.where(Batch.batch_date <= getdate(until))
 	return query.run(as_dict=True)
 
 

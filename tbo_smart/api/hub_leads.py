@@ -1891,6 +1891,23 @@ def get_member_calls(user: str, acting_user: str | None = None) -> dict:
 		return call_reads.get_member_calls(user)
 
 
+@frappe.whitelist()
+def get_member_call_history(
+	user: str,
+	department: str,
+	from_date: str,
+	to_date: str,
+	with_calls: int | str = 0,
+	acting_user: str | None = None,
+) -> dict:
+	"""The leads handed to a member on past days and how many they called, for the people who plan
+	or view the department: {user, department, from_date, to_date, totals, days: [{date, size,
+	called, connected}]}, plus `calls` (Call + outcome, called_at, note) with `with_calls`. At most
+	92 days. PermissionError for anyone else."""
+	with acting_as(acting_user):
+		return call_reads.get_member_call_history(user, department, from_date, to_date, with_calls)
+
+
 @frappe.whitelist(methods=["POST"])
 def get_next_batch(
 	department: str | None = None,
