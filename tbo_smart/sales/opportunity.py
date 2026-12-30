@@ -136,6 +136,8 @@ def make_opportunity(lead, stage: str | None = None) -> str:
 			"company": deal.company or lead.get("company") or get_default_company(),
 			lead_source.field(): lead.get(lead_source.field()),
 			"territory": lead.get("territory"),
+			# the lead's Customer (sales.lead_customer): its order is made out to it
+			"tbo_customer": lead.get("customer"),
 		}
 	)
 	deal.insert(ignore_permissions=True)

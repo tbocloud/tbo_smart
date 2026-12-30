@@ -9,6 +9,7 @@ from frappe.utils import add_days, add_months, getdate
 from tbo_smart.lead_pipeline import document_types as kinds
 from tbo_smart.lead_pipeline.implementation_plan import require_approved
 from tbo_smart.lead_pipeline.proposals import client_name
+from tbo_smart.sales.lead_customer import customer_of_lead
 
 MONTHS = 6
 
@@ -34,7 +35,7 @@ def project_brief(doc) -> dict:
 		"lead": doc.lead,
 		"lead_name": lead.lead_name,
 		"client": client_name(doc),
-		"customer": frappe.db.get_value("Customer", {"lead_name": doc.lead}, "name"),
+		"customer": customer_of_lead(doc.lead),
 		"tbo_lead_type": lead.tbo_lead_type,
 		"tbo_department": lead.tbo_department,
 		"project_name": f"{client_name(doc)} - {doc.solution_type or kinds.CONTENT_LEAD}"[:140],

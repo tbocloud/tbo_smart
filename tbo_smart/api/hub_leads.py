@@ -57,6 +57,7 @@ from tbo_smart.sales import (
 	duplicates,
 	erpnext_installed,
 	handover,
+	lead_customer,
 	numbers,
 	products,
 	stale,
@@ -1113,9 +1114,11 @@ def lead_payload(name: str) -> dict:
 	lead.quoted_amount = quoted_amount(name)
 	# why Closed – Won is refused for now (no proposal sent yet), for the Move stage dialog
 	lead.won_refused = None if lead.tbo_stage == CLOSED_WON else won_refusal(name)
+	lead.customer = lead_customer.details(lead_customer.customer_of_lead(name))
 	lead.next_follow_up = next_follow_ups("Lead", [name]).get(name)
 	lead.whatsapp = whatsapp.lead_state(name)
 	lead.can_write = bool(frappe.has_permission("Lead", "write", name))  # a flag for the screen - nosemgrep
+	lead.can_create_customer = bool(lead.can_write and not lead_customer.refusal(name))
 	lead.assigned_to_me = bool(assigned_leads(frappe.session.user, name))
 	lead.can_call = can_call()
 	lead.numbers = numbers.numbers_of(name)
@@ -1765,6 +1768,18 @@ def add_lead_contact(
 	{lead, contacts, can_read}."""
 	with acting_as(acting_user):
 		return contacts.add_contact(lead, contact_name, designation, email_id, mobile_no)
+
+
+@frappe.whitelist(methods=["POST"])
+def create_lead_customer(
+	name: str, link_existing: int | str | bool = 0, acting_user: str | None = None
+) -> dict:
+	"""Make the lead's ERPNext Customer once its proposal has gone and it is in Proposal Sent
+	(sales.lead_customer). Returns it as get_lead does; or {existing: Customer}, with nothing
+	written, when a Customer already has the client's name: `link_existing` 1 links it."""
+	with acting_as(acting_user):
+		existing = lead_customer.create(name, bool(cint(link_existing)))
+		return {"existing": existing} if existing else lead_payload(name)
 
 
 @frappe.whitelist()

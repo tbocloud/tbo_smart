@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.59
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.68
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -84,6 +84,7 @@ curl -s -X POST https://india.teambackoffice.com/api/method/tbo_smart.api.hub_le
 | `get_lead_calendar` | GET | `from_date`, `to_date` (at most 62 days), `mine?`, `owner?`, `acting_user` | `{from_date, to_date, follow_ups: [{lead, lead_name, company_name, date, lead_owner, owner_name, tbo_stage}], meetings: [{name, lead, lead_name, company_name, scheduled_at, duration_minutes, stage_label, status, meeting_type, bde, bde_name, lead_owner}]}`: each lead's earliest open follow-up day and the meetings (not cancelled) in those days, of the leads the acting user may see; `mine`: their leads and the meetings they hold |
 | `find_company_leads` | GET | `company`, `department`, `city?`, `pincode?`, `website?`, `exclude?`, `acting_user` | `[Match + tbo_department, website, city, pincode]`, open leads first; `matched_on` has `company` and `address`/`website` (lead-departments.md §12) |
 | `add_lead_contact` | POST | `lead`, `contact_name`, `designation?`, `email_id?`, `mobile_no?` (one of the two), `acting_user` | `{lead, contacts: [Contact], can_read}` (lead-departments.md §12) |
+| `create_lead_customer` | POST | `name`, `link_existing?` (1), `acting_user` | as `get_lead`, or `{existing: Customer}` (§2.41) |
 | `get_category_counts` | GET | `acting_user` | `{industry, state, district, org_size, last_call_result}`, each `{value: leads}` (§2.14, §2.16) |
 | `add_industry` | POST | `name`, `acting_user` | `{name, created}` (§2.14) |
 | `bulk_set_lead_category` | POST | `leads` (list of names), `values`, `acting_user` | `{updated, skipped: [{name, reason}]}` (§2.14) |
@@ -134,6 +135,7 @@ Lead = {name, lead_name, first_name, last_name, company_name, email_id, mobile_n
   quoted_amount (its latest quotations' total, 0 without one),
   won_refused (text | null: why the acting user can't move it to Closed – Won yet, the proposal
   not sent; null once won, while Proposals is off, or once the proposal went),
+  customer (Customer, §2.41 | null), can_create_customer (§2.41),
   creation, modified,
   next_follow_up (date | null), deal (the Opportunity once won | null), can_write,
   assigned_to_me (true while the acting user has an open ToDo on it, v1.50),
@@ -1602,6 +1604,30 @@ employee they may edit, of the settings' company when one is set.
 - **`refresh_m365_status(employee)`** (POST): `Active` once IT has assigned the license by hand,
   else `License pending`.
 
+### 2.41 The lead's customer (`sales/lead_customer.py`)
+
+Once the proposal has gone to the client (sent from here, or sent outside the system with its
+file) and the lead is in **Proposal Sent**, whoever may write the lead can make its ERPNext
+Customer, before the lead is won. `get_lead` says so with `can_create_customer`, and shows the
+lead's `customer` in every stage once there is one:
+
+```
+Customer = {name, customer_name, customer_type, customer_group, territory, email_id, mobile_no,
+  creation, url (its desk form)}
+```
+
+- **`create_lead_customer(name, link_existing?)`** (POST) makes it with ERPNext's Lead → Customer
+  mapper, so it carries the lead (*From Lead*), and the lead carries it (`Lead.customer`, *From
+  Customer*); a note on the timeline says who made it. The deal gets it as `tbo_customer`, and
+  the Sales Order uses it instead of making another. The person needs no create permission on
+  Customer. Any other stage, no proposal, or a lead that has one: 417.
+- **A repeat client:** when an enabled Customer already has the client's name (the lead's company,
+  else its person), nothing is written and the answer is `{existing: Customer}`. Sent again with
+  `link_existing` 1, the lead is linked to it. That Customer's own *From Lead* isn't changed, so
+  its older invoices made by hand don't count as this lead's (§2.8.1).
+- ERPNext refuses a Customer in a group node: Selling Settings' default customer group must be a
+  leaf (`lead-pipeline.md` §9).
+
 ## 3. Links back to the hub
 
 Teams messages, emails and the morning digest link to the lead page when TBO Smart Settings →
@@ -1692,6 +1718,9 @@ named company's when the call names one; HR alone does not.
 
 ## Changelog
 
+- **v1.68 (2026-12-30):** `create_lead_customer`, and the lead's `customer` and
+  `can_create_customer`: a lead's Customer made (or linked, for a repeat client) once its proposal
+  has gone and it is in Proposal Sent (§2.41).
 - **v1.67 (2026-12-30):** `list_leads`' `called` metric keeps every called lead the acting user may
   see, not only those owned in their sales scope (§2.4).
 - **v1.66 (2026-12-29):** `bulk_update_leads` takes `assign_to` (a user): one more person on the
