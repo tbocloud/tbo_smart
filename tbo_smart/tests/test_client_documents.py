@@ -14,8 +14,9 @@ from tbo_smart.lead_pipeline import client_documents as documents
 from tbo_smart.lead_pipeline import document_types as kinds
 from tbo_smart.lead_pipeline import proposals as p
 from tbo_smart.lead_pipeline import quotations as q
-from tbo_smart.lead_pipeline.statuses import CLOSED_WON, NEGOTIATION
+from tbo_smart.lead_pipeline.statuses import CLOSED_WON, NEGOTIATION, PROPOSAL_SENT
 from tbo_smart.lead_pipeline.transitions import advance_lead
+from tbo_smart.sales.opportunity import make_opportunity
 from tbo_smart.sales.stages import won_refusal
 from tbo_smart.test_utils import (
 	accept_as_client,
@@ -41,6 +42,7 @@ from tbo_smart.test_utils import (
 	make_approved_brd,
 	make_approved_document,
 	make_content_lead,
+	make_customer,
 	make_customised_proposal,
 	make_gst_template,
 	make_hub_document,
@@ -1532,3 +1534,67 @@ class TestProposalBeforeWon(ClientDocumentTestCase):
 		self.assertIsNone(self.won_refused(other))
 		self.win(other)
 		self.assertEqual(self.stage(other), CLOSED_WON)
+
+
+class TestLeadCustomer(ClientDocumentTestCase):
+	"""The Customer made from a lead whose proposal has gone (docs/hub-leads-api.md §2.41)."""
+
+	def setUp(self):
+		super().setUp()
+		enable_lead_pipeline()
+		self.addCleanup(disable_lead_pipeline)
+
+	def create(self, user=BDE, **params):
+		return hub_leads.create_lead_customer(self.lead, acting_user=user, **params)
+
+	def shown(self):
+		return hub_leads.get_lead(self.lead, acting_user=BDE)["lead"]
+
+	def client(self):
+		return frappe.db.get_value("Lead", self.lead, "company_name")
+
+	def test_only_in_proposal_sent_with_the_proposal(self):
+		self.assertFalse(self.shown()["can_create_customer"])
+		self.assertRaises(frappe.ValidationError, self.create)
+		# the stage alone, with no proposal behind it, isn't enough
+		change_lead_stage(self.lead, PROPOSAL_SENT)
+		self.assertFalse(self.shown()["can_create_customer"])
+		self.assertRaises(frappe.ValidationError, self.create)
+		mark_hub_sent_outside(self.lead, BDE)
+		self.assertTrue(self.shown()["can_create_customer"])
+		change_lead_stage(self.lead, NEGOTIATION)
+		self.assertFalse(self.shown()["can_create_customer"])
+		self.assertRaises(frappe.ValidationError, self.create)
+
+	def test_made_from_the_lead_once(self):
+		mark_hub_sent_outside(self.lead, BDE)
+		lead = self.create()["lead"]
+		customer = lead["customer"]
+		self.assertEqual(customer["customer_name"], self.client())
+		self.assertEqual(frappe.db.get_value("Customer", customer["name"], "lead_name"), self.lead)
+		self.assertEqual(frappe.db.get_value("Lead", self.lead, "customer"), customer["name"])
+		self.assertFalse(lead["can_create_customer"])
+		self.assertRaisesRegex(frappe.ValidationError, "already has a customer", self.create)
+		self.assertEqual(frappe.db.count("Customer", {"lead_name": self.lead}), 1)
+
+	def test_a_repeat_client_is_linked_after_the_person_confirms(self):
+		customer = make_customer(self.client())
+		mark_hub_sent_outside(self.lead, BDE)
+		self.assertEqual(self.create()["existing"]["name"], customer)
+		self.assertIsNone(self.shown()["customer"])
+		lead = self.create(link_existing=1)["lead"]
+		self.assertEqual(lead["customer"]["name"], customer)
+		self.assertEqual(frappe.db.count("Customer", {"customer_name": self.client()}), 1)
+		# its older invoices don't become this lead's
+		self.assertFalse(frappe.db.get_value("Customer", customer, "lead_name"))
+		# the deal keeps it, so the order is made out to it
+		deal = make_opportunity(frappe.get_doc("Lead", self.lead))
+		self.assertEqual(frappe.db.get_value("Opportunity", deal, "tbo_customer"), customer)
+
+	def test_who_may(self):
+		make_user(OTHER_BDE, ["Sales User", "Business Development Executive"])
+		mark_hub_sent_outside(self.lead, BDE)
+		self.assertRaises(frappe.PermissionError, self.create, OTHER_BDE)
+		self.assertEqual(
+			frappe.allowed_http_methods_for_whitelisted_func[hub_leads.create_lead_customer], ["POST"]
+		)
