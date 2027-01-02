@@ -345,6 +345,7 @@ Taxes and Charges Template (GST), the quotation terms and payment terms template
 Settings, and the proposal's own valid till. The Investment then shows the lines, discount, GST,
 grand total and total in words, and the Payment Terms each milestone's amount of the grand total.
 A line's description keeps the line breaks typed in it, on the page and in the PDF.
+A line on the proposal service item is named by its description's first line; the rest is its description.
 In the PDF each of its lines is a table row: wkhtmltopdf can't split a row over pages and printed the
 repeated header on top of a long description (Jan 2027). The TBO Quotation print, whose descriptions
 can be rich text, doesn't repeat its header instead.

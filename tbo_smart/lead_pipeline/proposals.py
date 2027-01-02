@@ -2332,11 +2332,13 @@ def pricing_table(quotation: str) -> dict | None:
 def pricing_line(row, money, service_item: str | None = None) -> dict:
 	"""One quotation line as the page shows it: the description as plain text, left out when it
 	only repeats the item's name. A line on the proposal service item (a module without an Item
-	of its own, the customisation days) is named by its description."""
+	of its own, the customisation days) is named by its description's first line, and the rest is
+	its description."""
 	description = plain_text(row.description)
 	item = row.item_name or row.item_code
 	if service_item and row.item_code == service_item and description:
-		item, description = description, None
+		item, _newline, rest = description.partition("\n")
+		item, description = item.strip(), rest.strip()
 	return {
 		"item": item,
 		"description": description if description and description != (row.item_name or "").strip() else None,
