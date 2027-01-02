@@ -256,10 +256,16 @@
 			</table>
 			{%- else %}
 			<table>
-				<thead><tr><th scope="col">{{ _("Item") }}</th><th scope="col" class="num hide-sm">{{ _("Qty") }}</th><th scope="col" class="num hide-sm">{{ _("Rate") }}</th><th scope="col" class="num">{{ _("Amount") }}</th></tr></thead>
+				<thead><tr><th scope="col">{{ _("Item") }}</th><th scope="col" class="num hide-sm">{{ _("Qty") }}</th><th scope="col" class="num hide-sm">{{ _("Rate") }}</th><th scope="col" class="num">{{ _("Amount") }}</th></tr>{% if pdf %}<tr class="head-gap"><td colspan="4"></td></tr>{% endif %}</thead>
 				<tbody>
 				{%- for line in pr.lines %}
-				<tr><td><span class="item">{{ line.item | e }}</span>{% if line.description %}<span class="desc">{{ line.description | e }}</span>{% endif %}</td><td class="num hide-sm">{{ line.qty | e }}</td><td class="num hide-sm">{{ line.rate | e }}</td><td class="num">{{ line.amount | e }}</td></tr>
+				{#- the PDF's renderer can't split a row over pages (the repeated header lands on its text),
+				    so there each line of a description is a row of its own #}
+				{%- set typed = (line.description or "").splitlines() if pdf else [line.description] if line.description else [] %}
+				<tr class="{% if loop.first %}head-gap-over{% endif %}{% if typed | length > 1 %} runs-on{% endif %}"><td><span class="item">{{ line.item | e }}</span>{% if typed %}<span class="desc">{{ typed[0] | e }}</span>{% endif %}</td><td class="num hide-sm">{{ line.qty | e }}</td><td class="num hide-sm">{{ line.rate | e }}</td><td class="num">{{ line.amount | e }}</td></tr>
+				{%- for text in typed[1:] %}
+				<tr class="run-on{% if not loop.last %} runs-on{% endif %}"><td><span class="desc">{% if text.strip() %}{{ text | e }}{% else %}&nbsp;{% endif %}</span></td><td colspan="3"></td></tr>
+				{%- endfor %}
 				{%- endfor %}
 				</tbody>
 			</table>
