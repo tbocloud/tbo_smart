@@ -719,6 +719,15 @@ class TestClientPage(ProposalTestCase):
 		self.assertIn('<span class="desc">- Setup\n- SEO</span>', web)
 		self.assertIn("td .item, td .desc { white-space: pre-line; }", html)
 
+	def test_a_service_item_line_is_named_by_its_first_line(self):
+		row = frappe._dict(item_code=SERVICE, item_name=SERVICE, qty=1, rate=10, amount=10)
+		for typed, item, description in (
+			("Digital Marketing\n\nInstagram\n- Stories", "Digital Marketing", "Instagram\n- Stories"),
+			("HR & Payroll", "HR & Payroll", None),
+		):
+			line = p.pricing_line(row.copy().update(description=typed), str, SERVICE)
+			self.assertEqual((line["item"], line["description"]), (item, description))
+
 	def test_an_expired_price_cant_be_accepted(self):
 		name, token = make_sent_proposal(self.lead, BDE, TEMPLATE, SERVICE)
 		quotation = frappe.db.get_value(p.DOCTYPE, name, "quotation")
