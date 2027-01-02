@@ -93,18 +93,29 @@ class FinanceDirector(FinanceMonth):
 	def ledger(self, since, by_month: bool = True) -> list[dict]:
 		"""Income and expense from `since` to the period's end, by account and cost center (and
 		month): {month?, account, cost_center, amount}, income credit less debit, expense debit
-		less credit, so both are positive as booked."""
+		less credit, so both are positive as booked. Income from a sales invoice also carries
+		the invoice's own cost center, its customer and the lead the customer came from, so the
+		hub places it in the same department as the invoice when its lines name none."""
 		Entry = frappe.qb.DocType("GL Entry")
 		Account = frappe.qb.DocType("Account")
+		Invoice = frappe.qb.DocType("Sales Invoice")
+		Customer = frappe.qb.DocType("Customer")
 		query = (
 			frappe.qb.from_(Entry)
 			.join(Account)
 			.on(Account.name == Entry.account)
+			.left_join(Invoice)
+			.on((Entry.voucher_type == "Sales Invoice") & (Invoice.name == Entry.voucher_no))
+			.left_join(Customer)
+			.on(Customer.name == Invoice.customer)
 			.select(
 				Entry.account,
 				Entry.cost_center,
 				Account.root_type,
 				Sum(Entry.debit - Entry.credit).as_("debit"),
+				Invoice.cost_center.as_("invoice_cost_center"),
+				Invoice.customer,
+				Customer.lead_name.as_("lead"),
 			)
 			.where(
 				(Entry.is_cancelled == 0)
@@ -112,7 +123,14 @@ class FinanceDirector(FinanceMonth):
 				& Account.root_type.isin(("Income", "Expense"))
 				& Entry.posting_date[since : self.end]
 			)
-			.groupby(Entry.account, Entry.cost_center, Account.root_type)
+			.groupby(
+				Entry.account,
+				Entry.cost_center,
+				Account.root_type,
+				Invoice.cost_center,
+				Invoice.customer,
+				Customer.lead_name,
+			)
 		)
 		if by_month:
 			month = DateFormat(Entry.posting_date, "%Y-%m")
@@ -128,6 +146,14 @@ class FinanceDirector(FinanceMonth):
 				"root_type": row.root_type,
 				"amount": amount,
 			}
+			if row.root_type == "Income" and row.customer:
+				entry.update(
+					{
+						"invoice_cost_center": row.invoice_cost_center,
+						"customer": row.customer,
+						"lead": row.lead,
+					}
+				)
 			if by_month:
 				entry["month"] = row.month
 			rows.append(entry)
@@ -215,34 +241,58 @@ class FinanceDirector(FinanceMonth):
 
 	def director_invoices(self) -> list[dict]:
 		"""The period's sales invoices: before tax, the tax, the total, what is still owed on
-		each now, its due date, status and cost center."""
+		each now, its due date, status, cost center (its own and its items'), and the lead its
+		customer came from."""
 		Invoice = frappe.qb.DocType("Sales Invoice")
+		Customer = frappe.qb.DocType("Customer")
+		rows = (
+			frappe.qb.from_(Invoice)
+			.left_join(Customer)
+			.on(Customer.name == Invoice.customer)
+			.select(
+				Invoice.name,
+				Invoice.customer,
+				Invoice.customer_name,
+				Invoice.posting_date,
+				Invoice.due_date,
+				Invoice.base_net_total.as_("net"),
+				Invoice.base_grand_total.as_("total"),
+				(Invoice.outstanding_amount * Invoice.conversion_rate).as_("outstanding"),
+				Invoice.status,
+				Invoice.cost_center,
+				Customer.lead_name.as_("lead"),
+			)
+			.where(
+				(Invoice.docstatus == 1)
+				& (Invoice.is_return == 0)
+				& (Invoice.company == self.company)
+				& Invoice.posting_date[self.start : self.end]
+			)
+			.orderby(Invoice.posting_date)
+			.orderby(Invoice.name)
+			.limit(MAX_ROWS)
+		).run(as_dict=True)
+		item_cost_centers = defaultdict(list)
+		if rows:
+			Item = frappe.qb.DocType("Sales Invoice Item")
+			for item in (
+				frappe.qb.from_(Item)
+				.select(Item.parent, Item.cost_center)
+				.distinct()
+				.where(Item.parent.isin([row.name for row in rows]) & Item.cost_center.isnotnull())
+				.orderby(Item.parent)
+				.orderby(Item.cost_center)
+			).run(as_dict=True):
+				item_cost_centers[item.parent].append(item.cost_center)
 		return [
-			{**row, "net": flt(row.net), "total": flt(row.total), "outstanding": flt(row.outstanding)}
-			for row in (
-				frappe.qb.from_(Invoice)
-				.select(
-					Invoice.name,
-					Invoice.customer,
-					Invoice.customer_name,
-					Invoice.posting_date,
-					Invoice.due_date,
-					Invoice.base_net_total.as_("net"),
-					Invoice.base_grand_total.as_("total"),
-					(Invoice.outstanding_amount * Invoice.conversion_rate).as_("outstanding"),
-					Invoice.status,
-					Invoice.cost_center,
-				)
-				.where(
-					(Invoice.docstatus == 1)
-					& (Invoice.is_return == 0)
-					& (Invoice.company == self.company)
-					& Invoice.posting_date[self.start : self.end]
-				)
-				.orderby(Invoice.posting_date)
-				.orderby(Invoice.name)
-				.limit(MAX_ROWS)
-			).run(as_dict=True)
+			{
+				**row,
+				"net": flt(row.net),
+				"total": flt(row.total),
+				"outstanding": flt(row.outstanding),
+				"item_cost_centers": item_cost_centers.get(row.name, []),
+			}
+			for row in rows
 		]
 
 	# ----- what is owed -----

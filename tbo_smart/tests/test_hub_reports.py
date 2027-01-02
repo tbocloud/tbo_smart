@@ -384,6 +384,29 @@ class TestFinanceDirector(FrappeTestCase):
 		self.assertIn(self.cost_center, {c.name for c in data["cost_centers"]})
 		self.assertLessEqual(getdate(data["year_start"]), self.start)
 
+	def test_invoice_income_carries_the_invoices_cost_center_customer_and_lead(self):
+		data = self.report()
+		lead = frappe.db.get_value("Customer", self.invoice.customer, "lead_name")
+		income = [
+			row
+			for row in data["period_ledger"]
+			if row["root_type"] == "Income" and row.get("customer") == self.invoice.customer
+		]
+		self.assertTrue(income)
+		for row in income:
+			self.assertEqual(row["lead"], lead)
+			self.assertIn("invoice_cost_center", row)
+		self.assertIn(self.invoice.cost_center, {row["invoice_cost_center"] for row in income})
+		# the year's ledger carries them too; expense lines don't
+		self.assertTrue(any(row.get("customer") == self.invoice.customer for row in data["ledger"]))
+		expense = [row for row in data["period_ledger"] if row["account"] == self.expense_account]
+		self.assertNotIn("customer", expense[0])
+		[invoice] = [r for r in data["invoices"] if r["name"] == self.invoice.name]
+		self.assertEqual(invoice["lead"], lead)
+		self.assertEqual(
+			invoice["item_cost_centers"], sorted({i.cost_center for i in self.invoice.items if i.cost_center})
+		)
+
 	def test_a_quotation_carries_its_leads_department_before_tax(self):
 		data = self.report()
 		[row] = [q for q in data["quotations"] if q["name"] == self.quotation]
