@@ -6,8 +6,9 @@ import requests
 from frappe.tests.utils import FrappeTestCase
 
 from tbo_smart.api import hub_leads as hub
+from tbo_smart.lead_pipeline import lead_category
 from tbo_smart.lead_pipeline import proposal_profile as web
-from tbo_smart.prospecting import importer, mapping, runs, signals
+from tbo_smart.prospecting import geo, importer, mapping, runs, signals
 from tbo_smart.prospecting.providers import ProviderError, first_phone, get_provider
 from tbo_smart.prospecting.providers.dataforseo import DataForSEO
 from tbo_smart.prospecting.providers.osm import OpenStreetMap
@@ -109,6 +110,103 @@ class TestMapping(ProspectCase):
 		self.assertEqual(
 			mapping.parse_tag("amenity=clinic;name~ayur|vaidya"), ("amenity", "clinic", "ayur|vaidya")
 		)
+
+	def test_every_business_type_is_seeded_mapped_and_has_tags_that_pass_the_check(self):
+		for names in mapping.GROUPS.values():
+			for name in names:
+				self.assertIn(name, mapping.BUILTIN)
+		for name, spec in mapping.BUILTIN.items():
+			self.assertIn(name, lead_category.INDUSTRIES)
+			self.assertTrue(spec["phrase"], name)
+			self.assertTrue(spec["osm"], name)
+			for line in spec["osm"]:
+				mapping.parse_tag(line)
+
+	def test_the_types_come_by_group_and_an_admins_own_type_under_other(self):
+		lead_category.seed_industries()
+		make_industry("TBO Test Boat Yards")
+		names = {row["group"]: row["industries"] for row in mapping.grouped_industries()}
+		self.assertEqual(names["Manpower and business services"][0], "Manpower Supply")
+		self.assertEqual(len(names["Wholesale and distribution"]), 8)
+		self.assertIn("Government", names["Other"])
+		self.assertNotIn("TBO Test Boat Yards", names["Other"])
+		settings = frappe.get_single("TBO Smart Settings")
+		settings.append(
+			"prospect_categories", {"industry": "TBO Test Boat Yards", "search_phrase": "boat yards"}
+		)
+		settings.save(ignore_permissions=True)
+		names = {row["group"]: row["industries"] for row in mapping.grouped_industries()}
+		self.assertIn("TBO Test Boat Yards", names["Other"])
+
+
+class TestGulf(ProspectCase):
+	def test_every_gulf_state_has_a_country_and_districts_to_offer(self):
+		self.assertEqual(set(geo.GULF), set(lead_category.GCC_REGIONS))
+		self.assertEqual(set(geo.GULF_DISTRICTS), set(lead_category.GCC_REGIONS))
+		self.assertEqual(
+			[geo.country_code(s) for s in ("Dubai", "Saudi Arabia", "Kerala", None)], ["ae", "sa", "in", "in"]
+		)
+
+	def test_a_gulf_number_gets_its_country_code(self):
+		cases = {
+			("04 330 1234", "Dubai"): "+971 4 330 1234",
+			("(050) 123 4567", "Dubai"): "+971 50 123 4567",
+			("+971 4 330 1234", "Dubai"): "+971 4 330 1234",
+			("971 4 330 1234", "Dubai"): "+971 4 330 1234",
+			("00971 4 330 1234", "Dubai"): "00971 4 330 1234",
+			("800 1234", "Dubai"): "800 1234",
+			("2444 1234", "Oman"): "+968 2444 1234",
+			("0484 230000", "Kerala"): "0484 230000",
+			("", "Dubai"): "",
+		}
+		for (phone, state), expected in cases.items():
+			self.assertEqual(geo.international(phone, state), expected, phone)
+
+	def serper_request(self, place: dict) -> dict:
+		page = MagicMock()
+		page.json.return_value = {"places": []}
+		with (
+			patch.object(Serper, "secret", return_value="k"),
+			patch("requests.post", return_value=page) as post,
+		):
+			Serper().search(mapping_spec(), place, 20, True)
+		return post.call_args.kwargs["json"]
+
+	def test_google_maps_is_asked_in_the_districts_own_country_and_place(self):
+		dubai = {
+			"name": "Deira",
+			"state": "Dubai",
+			"south": 25.23,
+			"north": 25.31,
+			"west": 55.28,
+			"east": 55.36,
+			"lat": 25.27,
+			"lng": 55.32,
+		}
+		asked = self.serper_request(dubai)
+		self.assertEqual((asked["q"], asked["gl"]), ("resorts in Deira, Dubai", "ae"))
+		self.assertEqual(asked["ll"], "@25.270000,55.320000,13z")
+		self.assertEqual(self.serper_request({**dubai, "name": "Dubai"})["q"], "resorts in Dubai")
+		kerala = self.serper_request({**make_prospect_place(), "state": "Kerala"})
+		self.assertEqual((kerala["q"], kerala["gl"]), ("resorts in Idukki, Kerala", "in"))
+
+	def test_a_dubai_run_saves_the_lead_with_an_international_number(self):
+		name = make_prospect_run(department=DEPARTMENT, state="Dubai", districts="Deira")
+		place = {**make_prospect_place("Deira")}
+		business = make_prospect_business("Prospect Test Gulf", phone="04 330 1234")
+		with (
+			patch("tbo_smart.prospecting.geo.locate", return_value=place),
+			patch.object(OpenStreetMap, "search", return_value=([business], 0.0)) as search,
+		):
+			runs.execute(frappe.get_doc("TBO Prospect Run", name), [])
+		self.assertEqual(search.call_args.args[1]["state"], "Dubai")
+		lead = frappe.get_doc("Lead", {"company_name": "Prospect Test Gulf"})
+		self.assertEqual((lead.mobile_no, lead.state), ("+971 4 330 1234", "Dubai"))
+
+	def test_the_hub_gets_the_groups_and_the_gulf_districts(self):
+		options = runs.options()
+		self.assertEqual(options["industry_groups"][0]["group"], "Retail")
+		self.assertIn("Deira", options["districts"]["Dubai"])
 
 
 class TestProviders(ProspectCase):

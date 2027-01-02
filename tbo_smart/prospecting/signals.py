@@ -73,7 +73,7 @@ PHONE = re.compile(r"tel:(\+?[\d\s\-().]{7,20})", re.I)
 YEAR = re.compile(r"(?:©|&copy;|copyright)[^0-9<]{0,40}((?:19|20)\d{2})(?:\s*[-–]\s*((?:19|20)\d{2}))?", re.I)
 BLOCK_TITLES = ("just a moment", "attention required", "access denied", "are you a robot", "security check")
 BOOKING_INDUSTRIES = re.compile(
-	r"resort|hotel|restaurant|hospital|clinic|ayurved|travel|tourism|school", re.I
+	r"resort|hotel|restaurant|hospital|clinic|ayurved|travel|tourism|school|salon|car rental", re.I
 )
 
 
