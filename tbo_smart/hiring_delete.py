@@ -109,7 +109,7 @@ def find_records(doctype: str, name: str) -> dict[str, list]:
 
 
 def told(*parts) -> str:
-	return " · ".join(filter(None, parts))
+	return " · ".join(part for part in parts if part)
 
 
 def applicant_rows(filters: dict) -> list[dict]:
