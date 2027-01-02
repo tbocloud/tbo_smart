@@ -8,8 +8,8 @@ them up, names the departments (from cost centers and lead departments) and the 
 (from the expense accounts), so both can change without a release here.
 
 Every figure is as the developer notes of the sample report define it:
-- revenue: GL Entry on accounts with root type Income, credit less debit (GST is a liability,
-  so it is never in it); expense: root type Expense, debit less credit (supplier bills,
+- revenue: GL Entry on accounts with root type Income, credit less debit (sales tax, GST
+  or VAT, is a liability, so it is never in it); expense: root type Expense, debit less credit (supplier bills,
   payroll and claims alike, not only expense claims);
 - a quotation's amount is before tax (base_net_total), by transaction date; its department is
   its lead's (the quotation's own lead, or its customer's);
@@ -29,6 +29,8 @@ from tbo_smart.api.hub_reports import CASH_ACCOUNT_TYPES, MAX_ROWS, FinanceMonth
 
 # the part of a voucher's remark shown beside it
 REMARK_CHARS = 80
+# vouchers that book salaries; without salary access their lines are added up
+PAYROLL_VOUCHERS = ("Payroll Entry", "Salary Slip")
 
 
 def fiscal_year_start(end, company: str):
@@ -271,7 +273,7 @@ class FinanceDirector(FinanceMonth):
 	def expense_entries(self) -> list[dict]:
 		"""Every expense booked in the period, one row a voucher and expense account: {date,
 		voucher_type, voucher_no, account, cost_center, party, party_name, remarks, amount,
-		payment}. `payment` is Paid, Unpaid or Overdue: a supplier bill by what is still owed on
+		payment}; salary lines added up without salary access (`salaries_together`). `payment` is Paid, Unpaid or Overdue: a supplier bill by what is still owed on
 		it now, an expense claim by its status, any other voucher Paid when it moved money out
 		of a bank or cash account, else Unpaid (booked to a payable)."""
 		Entry = frappe.qb.DocType("GL Entry")
@@ -322,7 +324,55 @@ class FinanceDirector(FinanceMonth):
 				row["payment"] = "Paid" if info["status"] == "Paid" else "Unpaid"
 			else:
 				row["payment"] = "Paid" if (row.voucher_type, row.voucher_no) in paid_out else "Unpaid"
-		return rows
+		return rows if self.see_salaries else self.salaries_together(rows)
+
+	def salaries_together(self, rows: list) -> list:
+		"""`rows` with salary lines added up per account and cost center, for a viewer who may
+		not see salaries: a salary booked per person (a journal to an employee, a run for one
+		person) would show whose it is and how much. The totals stay as booked. A salary line
+		is one on a payroll voucher or on a salary component's expense account."""
+		salary_accounts = self.salary_accounts()
+		kept, together = [], {}
+		for row in rows:
+			if row.voucher_type not in PAYROLL_VOUCHERS and row.account not in salary_accounts:
+				kept.append(row)
+				continue
+			line = together.setdefault(
+				(row.account, row.cost_center),
+				frappe._dict(
+					date=row.date,
+					voucher_type=row.voucher_type,
+					voucher_no=None,
+					account=row.account,
+					cost_center=row.cost_center,
+					party=None,
+					party_name=None,
+					remarks="",
+					amount=0.0,
+					payment="Paid",
+					grouped=0,
+				),
+			)
+			line.date = max(line.date, row.date)
+			line.amount += row.amount
+			line.grouped += 1
+			if row.voucher_type != line.voucher_type:
+				line.voucher_type = "Payroll Entry"
+			if row.payment != "Paid":
+				line.payment = "Unpaid"
+		return sorted(kept + list(together.values()), key=lambda row: (row.date, row.voucher_no or ""))
+
+	def salary_accounts(self) -> set:
+		"""The company's expense accounts its salary components book to."""
+		if not has("Salary Component Account"):
+			return set()
+		return set(
+			frappe.get_all(
+				"Salary Component Account",
+				filters={"company": self.company, "account": ("is", "set")},
+				pluck="account",
+			)
+		)
 
 	def voucher_details(self, by_type: dict) -> dict:
 		"""{(voucher_type, name): {party, party_name, remarks, outstanding?, due_date?, status?}}."""

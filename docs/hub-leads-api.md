@@ -1415,7 +1415,7 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
    status, cost_center}],
  collected,
  expense_entries: [{date, voucher_type, voucher_no, account, cost_center, party, party_name,
-   remarks, amount, payment}],           # payment: Paid, Unpaid or Overdue
+   remarks, amount, payment, grouped?}], # payment: Paid, Unpaid or Overdue
  receivables: [{invoice, customer, customer_name, due_date, outstanding}],
  payables: [{supplier, supplier_name, invoice, bill_no, posting_date, due_date, outstanding}],
  cash_flow: {inflow, outflow, net, opening, closing, by_account: [{account, opening, closing}]}}
@@ -1425,8 +1425,8 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
   Common, from cost centers and lead departments) and the expense types (from the accounts), so
   both can change without a release here.
 - `ledger`/`period_ledger`: submitted GL Entries on Income and Expense accounts, grouped by
-  account and cost center; income is credit less debit, expense debit less credit (GST is a
-  liability, so never in them; supplier bills, payroll and claims are all in the expense).
+  account and cost center; income is credit less debit, expense debit less credit (sales tax,
+  GST or VAT, is a liability, so never in them; supplier bills, payroll and claims are all in the expense).
 - `quotations`: submitted, by transaction date, `amount` before tax (`base_net_total`). The
   lead's `tbo_department` and `tbo_lead_type` come from the quotation's own lead, or the lead its
   customer came from (`Customer.lead_name`); null if neither.
@@ -1437,7 +1437,10 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
 - `expense_entries`: the period's expense lines, one row a voucher, account and cost center.
   `payment`: a Purchase Invoice by what is still owed on it (Overdue past its due date), an
   Expense Claim Paid when its status is, any other voucher Paid when it credits a bank or cash
-  account, else Unpaid.
+  account, else Unpaid. Without `access.salaries`, salary lines (on a Payroll Entry or Salary
+  Slip, or on an account a Salary Component books to) are added up per account and cost
+  center: no voucher, party or remark, `grouped` the lines in it, Paid only when all are. A
+  salary booked per person would otherwise show whose it is and how much.
 - `cash_flow` is §2.37's, but vouchers touching only the company's own bank and cash accounts
   (moving money between them) are neither `inflow` nor `outflow`; each account's opening and
   closing stay as booked.
@@ -1764,7 +1767,8 @@ its days inside; a System Manager gets the Finance month, the
 named company's when the call names one; HR alone does not. The Finance Director rows: revenue
 and expense from the books by account and cost center, a quotation's lead department before tax,
 what clients owe per invoice with its due date, a rent paid from the bank is Paid, a transfer to
-petty cash is neither in nor out, the period before without the year; HR alone gets none.
+petty cash is neither in nor out, salaries booked per person are added up without salary
+access, the period before without the year; HR alone gets none.
 
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
