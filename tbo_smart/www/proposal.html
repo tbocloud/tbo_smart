@@ -259,7 +259,7 @@
 				<thead><tr><th scope="col">{{ _("Item") }}</th><th scope="col" class="num hide-sm">{{ _("Qty") }}</th><th scope="col" class="num hide-sm">{{ _("Rate") }}</th><th scope="col" class="num">{{ _("Amount") }}</th></tr></thead>
 				<tbody>
 				{%- for line in pr.lines %}
-				<tr><td>{{ line.item | e }}{% if line.description %}<span class="desc">{{ line.description | e }}</span>{% endif %}</td><td class="num hide-sm">{{ line.qty | e }}</td><td class="num hide-sm">{{ line.rate | e }}</td><td class="num">{{ line.amount | e }}</td></tr>
+				<tr><td><span class="item">{{ line.item | e }}</span>{% if line.description %}<span class="desc">{{ line.description | e }}</span>{% endif %}</td><td class="num hide-sm">{{ line.qty | e }}</td><td class="num hide-sm">{{ line.rate | e }}</td><td class="num">{{ line.amount | e }}</td></tr>
 				{%- endfor %}
 				</tbody>
 			</table>

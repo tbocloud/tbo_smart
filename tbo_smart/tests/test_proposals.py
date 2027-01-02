@@ -708,6 +708,14 @@ class TestClientPage(ProposalTestCase):
 		frappe.db.set_value("Quotation Item", {"parent": quotation}, "description", f"<div>{SERVICE}</div>")
 		self.assertIsNone(p.pricing_table(quotation)["lines"][0]["description"])
 
+	def test_a_line_description_keeps_its_line_breaks(self):
+		name, _token = make_sent_proposal(self.lead, BDE, TEMPLATE, SERVICE)
+		quotation = frappe.db.get_value(p.DOCTYPE, name, "quotation")
+		frappe.db.set_value("Quotation Item", {"parent": quotation}, "description", "- Setup\n- SEO")
+		html = p.render_html(frappe.get_doc(p.DOCTYPE, name), pdf=True)
+		self.assertIn('<span class="desc">- Setup\n- SEO</span>', html)
+		self.assertIn("td .item, td .desc { white-space: pre-line; }", html)
+
 	def test_an_expired_price_cant_be_accepted(self):
 		name, token = make_sent_proposal(self.lead, BDE, TEMPLATE, SERVICE)
 		quotation = frappe.db.get_value(p.DOCTYPE, name, "quotation")

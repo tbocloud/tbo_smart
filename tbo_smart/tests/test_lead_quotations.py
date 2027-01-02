@@ -364,6 +364,16 @@ class TestRevisionsAndOrders(LeadQuotationTestCase):
 		self.assertIn("Quote Traders", html)
 		self.assertIn(name, html)
 
+	def test_print_format_keeps_a_descriptions_line_breaks(self):
+		frappe.set_user(BDE)
+		name = self.save(taxes_and_charges=self.gst)["name"]
+		frappe.set_user("Administrator")
+		for description, css in (("- Setup\n- SEO", "muted typed"), ("<p>Setup</p>", "muted")):
+			frappe.db.set_value("Quotation Item", {"parent": name}, "description", description)
+			frappe.clear_document_cache("Quotation", name)
+			html = frappe.get_print("Quotation", name, print_format="TBO Quotation")
+			self.assertIn(f'<span class="{css}">{description}</span>', html)
+
 
 class TestDueDates(LeadQuotationTestCase):
 	"""The payment schedule falls due on Valid till (docs/lead-pipeline.md §9.2)."""

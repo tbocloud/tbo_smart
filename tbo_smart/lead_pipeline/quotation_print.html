@@ -13,6 +13,8 @@
 	.tbo-q .company b { color: #1f2329; font-size: 14px; }
 	.tbo-q h1 { font-size: 20px; margin: 18px 0 4px; color: #1f2329; font-weight: 600; }
 	.tbo-q .muted { color: #6b717a; }
+	/* typed text keeps its line breaks; rich text (HTML) has its own */
+	.tbo-q .typed { white-space: pre-line; }
 	.tbo-q table.meta { width: 100%; border-collapse: collapse; margin: 12px 0 18px; }
 	.tbo-q table.meta td { vertical-align: top; padding: 0 24px 0 0; }
 	.tbo-q .label { display: block; color: #6b717a; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
@@ -83,7 +85,7 @@
 			{%- for row in doc.items %}
 			<tr>
 				<td class="muted">{{ row.idx }}</td>
-				<td><b>{{ row.item_name }}</b>{% if row.description and (row.description | striptags) != row.item_name %}<br><span class="muted">{{ row.description }}</span>{% endif %}</td>
+				<td><b>{{ row.item_name }}</b>{% if row.description and (row.description | striptags) != row.item_name %}<br><span class="muted{% if "<" not in row.description %} typed{% endif %}">{{ row.description }}</span>{% endif %}</td>
 				<td class="num">{{ row.get_formatted("qty") }}</td>
 				<td class="num">{{ row.get_formatted("price_list_rate") if row.price_list_rate else row.get_formatted("rate") }}</td>
 				<td class="num">{{ (row.discount_percentage | round(2)) ~ "%" if row.discount_percentage else "–" }}</td>
