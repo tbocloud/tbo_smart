@@ -337,6 +337,47 @@ class TestCollections(LeadMoneyTestCase):
 			(billing["overdue"], billing["invoices"][0]["overdue"]), (flt(total - paid, 2), True)
 		)
 
+	def test_two_proposals_of_a_lead_both_count_until_each_is_invoiced(self):
+		frappe.set_user(BDE)
+		names = [save_lead_quotation(self.lead, SERVICE, rate)["name"] for rate in (100000, 30000)]
+		for name in names:
+			lead_quotation.mark_sent(name, "Manual", follow_up_days=0)
+			lead_quotation.set_quote_status(name, ACCEPTED)
+		frappe.set_user("Administrator")
+		first, second = (flt(frappe.db.get_value("Quotation", name, "base_grand_total")) for name in names)
+		both = flt(first + second, 2)
+
+		def billing():
+			frappe.set_user(HUB)
+			found = hub.get_lead(self.lead, acting_user=BDE)["billing"]
+			return found["quoted"], found["ordered"], found["invoiced"], found["to_invoice"]
+
+		def order_and_invoice(name):
+			frappe.set_user(BDE)
+			order = lead_quotation.make_sales_order(name)["sales_order"]
+			frappe.set_user("Administrator")
+			frappe.get_doc("Sales Order", order).submit()
+			self.assertEqual(billing()[3], flt(both - invoiced, 2), "an order alone changes nothing")
+			frappe.set_user("Administrator")
+			invoice = make_invoice_from_order(order)
+			return flt(invoice.base_rounded_total) or flt(invoice.base_grand_total)
+
+		invoiced = 0
+		self.assertEqual(billing(), (both, 0, 0, both))
+		totals = self.money()["totals"]
+		self.assertEqual((totals["proposals_sent"], totals["proposals_value"]), (1, both))
+		self.assertEqual(totals["to_collect"], both)
+
+		# one ordered and invoiced: the other is still to invoice and to collect
+		invoiced = order_and_invoice(names[0])
+		self.assertEqual(billing(), (both, first, invoiced, flt(both - invoiced, 2)))
+		self.assertEqual(self.money()["totals"]["to_collect"], both)
+
+		invoiced += order_and_invoice(names[1])
+		self.assertEqual(billing(), (both, both, invoiced, flt(max(both - invoiced, 0), 2)))
+		totals = self.money()["totals"]
+		self.assertEqual((totals["invoiced"], totals["to_collect"]), (invoiced, both))
+
 	def test_an_invoice_made_by_hand_counts_through_the_deal_or_the_customer_from_the_lead(self):
 		frappe.set_user("Administrator")
 		# to the lead's deal, due yesterday and unpaid

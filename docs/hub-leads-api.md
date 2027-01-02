@@ -450,7 +450,7 @@ Split = {lead, lead_name, company_name, lead_owner, owner_name,
 | Figure | Counts |
 | --- | --- |
 | `proposals_sent` | leads a proposal went to in the period, each once (the overview's "Proposals sent") |
-| `proposals_value` | the total of the quotations sent in the period, each lead at the last one |
+| `proposals_value` | the total of the quotations sent in the period, each at the last version sent; a lead with several proposals counts them all |
 | `unpriced_sent` | leads sent a proposal in the period without a quotation sent: no value, so not in `proposals_value` |
 | `won`, `won_value` | as the overview: leads won in the period and their worth |
 | `advances` | collected: customer receipts (Payment Entry, Receive, submitted) posted in the period, allocated to the scope's Sales Orders or naming its invoices (on those orders and made by hand), and advances pulled into those invoices; an invoice's receipts at the scope's share of it, as `invoiced`. ERPNext moves an advance's allocation from the order to the invoice that pulls it in, so each receipt counts once |
@@ -459,9 +459,11 @@ Split = {lead, lead_name, company_name, lead_owner, owner_name,
 
 **Which documents:** a lead's submitted Sales Orders (through the deal made from it,
 `Sales Order.opportunity`, or a line from its quotation, `Sales Order Item.prevdoc_docname`)
-while one of their splits is outstanding; a lead with no order its newest latest-revision
-quotation that is with the client or accepted (`tbo_quote_status`), while one of its splits is
-outstanding.
+while one of their splits is outstanding; and every latest-revision quotation that is with the
+client or accepted (`tbo_quote_status`) and has no order yet (no order made from any version of it),
+while one of its splits is outstanding: a lead may have several proposals, each with its own
+quotation and order. An order typed by hand names no quotation, so nothing says which one it
+covers: that lead's quotations are then left out.
 
 **Splits:** the document's Payment Schedule when a person set one (a payment term on a row,
 or more than one row). ERPNext gives every quotation and order a schedule; one 100% row with
@@ -495,7 +497,7 @@ quotation, submitted Sales Order or invoice.
 ```
 Billing = {currency, quoted (its latest quotations' total, as `Lead.quoted_amount`),
   ordered (its submitted Sales Orders' total), invoiced, received, outstanding, overdue,
-  to_invoice (ordered, else quoted, less invoiced; never below 0), orders: [order name],
+  to_invoice (ordered plus the quotations with the client or accepted that have no order yet, or all that is quoted while there is no order; less invoiced, never below 0), orders: [order name],
   invoices: [Invoice] (oldest first)}
 
 Invoice = {name, posting_date, due_date, status, amount, outstanding, overdue (the lead's part),
