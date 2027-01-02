@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+import erpnext
 import frappe
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from frappe.tests.utils import FrappeTestCase
@@ -13,6 +14,7 @@ from tbo_smart.test_utils import (
 	make_company,
 	make_company_bank_account,
 	make_hub_proposal_record,
+	make_lead,
 	make_leave_type,
 	make_proposal_invoice,
 	make_quotation,
@@ -273,3 +275,159 @@ class TestHubReports(FrappeTestCase):
 	def test_a_salesperson_gets_no_project_payments(self):
 		with self.assertRaises(frappe.PermissionError):
 			hub.get_project_finance([HUB_PROJECT], acting_user=SELLER)
+
+
+class TestFinanceDirector(FrappeTestCase):
+	"""The Finance Director report's rows (§2.37b): the books by month, department and account,
+	the quotations with their lead's department, what is owed per invoice and bill, the
+	month's expense entries, and cash without transfers between own accounts."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		make_user(HUB, ["System Manager", "Hub Integration"])
+		make_user(ADMIN, ["System Manager"])
+		make_staff(HR_USER, ["HR User"], create_user_permission=0)
+		# the overdue invoice is dated three days back, so early in a month it is in the last one
+		cls.start = get_first_day(add_days(getdate(), -3))
+		cls.end = get_last_day(getdate())
+		# a quotation to the test customer, who came from an ERP lead
+		quotation = make_quotation(rate=40000)
+		lead = make_lead(ADMIN, "Director Lead", tbo_lead_type="ERP / Software")
+		frappe.db.set_value("Customer", quotation.party_name, "lead_name", lead)
+		quotation.submit()
+		cls.quotation = quotation.name
+		proposal = make_hub_proposal_record("PROJ-DIRECTOR-TEST", make_quotation(rate=9000).name)
+		cls.invoice = make_proposal_invoice(proposal, rate=9000, due_in=-3)
+		# the test site's invoices may be in another company than its default
+		cls.company = cls.invoice.company
+		cls.bank = frappe.db.get_value("Bank Account", make_company_bank_account(cls.company), "account")
+		cls.cash = frappe.db.get_value(
+			"Account", {"company": cls.company, "account_type": "Cash", "is_group": 0}, "name"
+		)
+		cls.expense_account = frappe.db.get_value(
+			"Account", {"company": cls.company, "root_type": "Expense", "is_group": 0}, "name"
+		)
+		cls.cost_center = frappe.get_cached_value("Company", cls.company, "cost_center")
+		# rent paid from the bank, and money moved from the bank to petty cash
+		cls.rent = cls.journal(
+			[
+				{
+					"account": cls.expense_account,
+					"debit_in_account_currency": 2500,
+					"cost_center": cls.cost_center,
+				},
+				{"account": cls.bank, "credit_in_account_currency": 2500},
+			],
+			"Office rent",
+		)
+		cls.transfer = cls.journal(
+			[
+				{"account": cls.cash, "debit_in_account_currency": 700},
+				{"account": cls.bank, "credit_in_account_currency": 700},
+			],
+			"To petty cash",
+		)
+
+	@classmethod
+	def journal(cls, accounts: list, remark: str) -> str:
+		entry = frappe.get_doc(
+			{
+				"doctype": "Journal Entry",
+				"company": cls.company,
+				"posting_date": getdate(),
+				"user_remark": remark,
+				"accounts": accounts,
+			}
+		)
+		entry.insert(ignore_permissions=True)
+		entry.submit()
+		return entry.name
+
+	def setUp(self):
+		frappe.set_user(HUB)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def report(self, **kwargs) -> dict:
+		return call_in_company(
+			self.company,
+			hub.get_finance_director_report,
+			str(self.start),
+			str(self.end),
+			acting_user=ADMIN,
+			**kwargs,
+		)
+
+	def test_revenue_and_expense_come_from_the_books(self):
+		data = self.report()
+		income = {
+			row["account"]: row["amount"] for row in data["period_ledger"] if row["root_type"] == "Income"
+		}
+		invoice_income = frappe.get_all(
+			"GL Entry",
+			filters={"voucher_no": self.invoice.name, "is_cancelled": 0, "credit": (">", 0)},
+			fields=["account", "credit"],
+		)
+		for row in invoice_income:
+			if frappe.db.get_value("Account", row.account, "root_type") == "Income":
+				self.assertGreaterEqual(income[row.account], row.credit)
+		expense = [row for row in data["period_ledger"] if row["account"] == self.expense_account]
+		self.assertTrue(expense and expense[0]["amount"] >= 2500)
+		self.assertEqual(expense[0]["cost_center"], self.cost_center)
+		# the year by month, with the accounts' names and the cost centers to place them
+		month = self.end.strftime("%Y-%m")
+		self.assertTrue(any(row["month"] == month for row in data["ledger"]))
+		self.assertIn(self.expense_account, {a.name for a in data["accounts"]})
+		self.assertIn(self.cost_center, {c.name for c in data["cost_centers"]})
+		self.assertLessEqual(getdate(data["year_start"]), self.start)
+
+	def test_a_quotation_carries_its_leads_department_before_tax(self):
+		data = self.report()
+		[row] = [q for q in data["quotations"] if q["name"] == self.quotation]
+		self.assertEqual(row["lead_type"], "ERP / Software")
+		self.assertEqual(row["amount"], frappe.db.get_value("Quotation", self.quotation, "base_net_total"))
+		self.assertTrue(row["customer_name"])
+
+	def test_what_clients_owe_is_per_invoice_with_its_due_date(self):
+		data = self.report()
+		[row] = [r for r in data["receivables"] if r["invoice"] == self.invoice.name]
+		self.assertEqual(row["outstanding"], self.invoice.base_grand_total)
+		self.assertEqual(getdate(row["due_date"]), getdate(self.invoice.due_date))
+		[invoice] = [r for r in data["invoices"] if r["name"] == self.invoice.name]
+		self.assertEqual(invoice["net"], self.invoice.base_net_total)
+		self.assertEqual(invoice["total"], self.invoice.base_grand_total)
+
+	def test_an_expense_paid_from_the_bank_is_paid(self):
+		data = self.report()
+		[row] = [e for e in data["expense_entries"] if e["voucher_no"] == self.rent]
+		self.assertEqual(
+			(row["voucher_type"], row["amount"], row["payment"]), ("Journal Entry", 2500, "Paid")
+		)
+		self.assertEqual(row["remarks"], "Office rent")
+
+	def test_moving_money_between_own_accounts_is_neither_in_nor_out(self):
+		from tbo_smart.api.finance.director import FinanceDirector
+
+		director = FinanceDirector(self.company, self.start, self.end, False)
+		transfers = director.transfers()
+		self.assertGreaterEqual(transfers[self.cash]["in"], 700)
+		self.assertGreaterEqual(transfers[self.bank]["out"], 700)
+		moved_in = sum(t["in"] for t in transfers.values())
+		moved_out = sum(t["out"] for t in transfers.values())
+		with_transfers = hub.FinanceMonth.cash_flow(director)
+		without = self.report()["cash_flow"]
+		self.assertAlmostEqual(with_transfers["inflow"] - without["inflow"], moved_in)
+		self.assertAlmostEqual(with_transfers["outflow"] - without["outflow"], moved_out)
+		self.assertAlmostEqual(without["closing"], with_transfers["closing"])
+
+	def test_the_period_before_is_asked_without_the_year(self):
+		data = self.report(series=0)
+		self.assertEqual(data["ledger"], [])
+		self.assertTrue(all(getdate(q["date"]) >= self.start for q in data["quotations"]))
+
+	def test_hr_alone_gets_no_director_report(self):
+		with self.assertRaises(frappe.PermissionError):
+			hub.get_finance_director_report(str(self.start), str(self.end), acting_user=HR_USER)
