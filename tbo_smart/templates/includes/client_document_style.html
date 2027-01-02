@@ -88,6 +88,8 @@
 	/* requirement IDs (FR-1.1) stay on one line; tabular figures keep them aligned in one font */
 	table.ids td:first-child { white-space: nowrap; font-size: 13px; }
 	.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 0; }
+	/* a quotation line's text keeps the line breaks typed in it */
+	td .item, td .desc { white-space: pre-line; }
 	td .desc { display: block; color: #67625a; font-size: 13px; font-weight: 400; margin-top: 2px; }
 	.totals { width: 55%; margin-left: 45%; }
 	.totals td { border-bottom: 0; padding: 5px 0; font-weight: 400; }

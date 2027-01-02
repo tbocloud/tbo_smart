@@ -344,6 +344,7 @@ modules on Generate, or later) starts with the commercial defaults: the company'
 Taxes and Charges Template (GST), the quotation terms and payment terms template from TBO Smart
 Settings, and the proposal's own valid till. The Investment then shows the lines, discount, GST,
 grand total and total in words, and the Payment Terms each milestone's amount of the grand total.
+A line's description keeps the line breaks typed in it, on the page and in the PDF.
 This holds however it is priced (from the modules or by hand; values given win). Off: a proposal's
 new quotation starts without them, and an unpriced proposal may go out, as before.
 
