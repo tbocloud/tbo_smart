@@ -9,6 +9,7 @@ import math
 
 import requests
 
+from tbo_smart.prospecting import geo
 from tbo_smart.prospecting.providers import MAPS_CID, MAPS_PIN, SERPER, Provider, ProviderError, first_phone
 
 API = "https://google.serper.dev/maps"
@@ -37,11 +38,19 @@ class Serper(Provider):
 
 	def search(self, spec, place, limit, require_phone):
 		found, cost = [], 0.0
+		state = place.get("state")
+		where = place["name"] if state in (None, "", place["name"]) else f"{place['name']}, {state}"
+		request = {
+			"q": f"{spec['phrase']} in {where}",
+			"gl": geo.country_code(state),
+			"hl": "en",
+			"ll": view(place),
+		}
 		for page in range(1, min(MAX_PAGES, math.ceil(limit / PAGE_SIZE)) + 1):
 			try:
 				response = requests.post(
 					API,
-					json={"q": f"{spec['phrase']} in {place['name']}", "gl": "in", "page": page},
+					json={**request, "page": page},
 					headers={"X-API-KEY": self.secret("serper_api_key")},
 					timeout=TIMEOUT,
 				)
@@ -79,3 +88,11 @@ class Serper(Provider):
 			"maps_url": maps_url,
 			"category": item.get("category") or "",
 		}
+
+
+def view(place: dict) -> str:
+	"""The map view to search, "@lat,lng,zoom", with the whole district in it. Without one Google
+	guesses the place, and Serper cannot give a second page."""
+	span = max(place["north"] - place["south"], place["east"] - place["west"], 0.001)
+	zoom = max(8, min(15, round(math.log2(360 / span)) + 1))
+	return f"@{place['lat']:.6f},{place['lng']:.6f},{zoom}z"

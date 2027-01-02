@@ -34,7 +34,7 @@ imported twice.
 |---|---|---|---|
 | **OpenStreetMap** (`osm.py`) | free | Nominatim finds the district (one request, remembered 30 days); Overpass lists the places by tag inside the district's area. | **Thin.** OSM maps places, not phone numbers. Idukki, 30 Oct 2026: `tourism=resort` has 3 named places; resorts, hotels, guest houses and chalets together 345 named, of which 39 (11%) have a phone and 32 a website; hospitals and clinics 360 named, 27 with a phone. Use it to try the flow and to cross-check, not to fill a pool. |
 | **DataForSEO Business Listings** (`dataforseo.py`) | USD 0.012 a request plus USD 0.00036 a business (about USD 0.05 per 100), as Harvey documents it in October 2026; check DataForSEO's price list. Charged on what it returns; the answer's `cost` is stored as the run's actual cost. | Google Business Profile data: phone, website, rating, place id. A district is a point and radius around its centre, cut afterwards to the district's box. | The real source for a phone pool. A radius spills into neighbouring districts; the box cut removes most of it, but their businesses are paid for. |
-| **Serper Google Maps** (`serper.py`) | about USD 0.003 a page of up to 20 places (estimate; Serper bills in credits, check its price list). | The places Google Maps shows for "<phrase> in <district>". | Good for small runs; capped at 10 pages (200 places) a district. |
+| **Serper Google Maps** (`serper.py`) | about USD 0.003 a page of up to 20 places (estimate; Serper bills in credits, check its price list). | The places Google Maps shows for "<phrase> in <district>, <state>", asked in the state's own country (`gl`: the Gulf countries, else India) with the district's map view (`ll`). | Good for small runs; capped at 10 pages (200 places) a district. |
 
 OpenStreetMap policy: Nominatim at most one request a second with an identifying User-Agent, no
 bulk geocoding (a run looks up each district once and caches it); Overpass one request at a time
@@ -53,6 +53,21 @@ with no tags cannot be searched on OpenStreetMap (the estimate says so); it can 
 providers, by phrase. The DataForSEO category ids in the built-in table are best guesses: check
 them against DataForSEO's free categories list and correct them in the settings table, or clear
 the field to match on the phrase.
+
+**Business types.** 52 types have a built-in row; `mapping.GROUPS` lists them by group (Retail,
+Wholesale and distribution, Manpower and business services, Contracting and property,
+Manufacturing, Food and hospitality, Health and education, Transport and personal services).
+`get_options` sends them as `prospecting.industry_groups`; a type an admin added shows under "Other"
+once it has a settings row. Migrate adds the missing Industry Types and leaves the others alone.
+OSM rarely tags wholesalers, manpower or contracting companies, so those also match
+`office=company` by name. In Dubai (20 km, 2 Jan 2027) OSM held 1,634 supermarkets and malls but 2
+employment agencies, 6 wholesalers and 5 construction companies, and about one place in ten had a
+phone: use a paid provider for those types.
+
+**The Gulf.** The states include the seven emirates and the other Gulf countries.
+`prospecting.districts` offers the places checked on Nominatim (`geo.GULF_DISTRICTS`). A number found
+there without its country code gets it (`geo.international`), so it can be called from India and the
+duplicate check sees it; toll-free numbers stay as they are. Not yet tried with a real Serper key.
 
 ## 4. Runs and the import
 
@@ -148,7 +163,8 @@ existing smart-leads setting, not part of this.
 ## 9. Tests (Phase 1)
 
 `tbo_smart/tests/test_prospecting.py` (HTTP is mocked; nothing paid or on the network is called):
-the mapping and its override, tags that could alter a query refused; the OpenStreetMap query, the
+the mapping and its override, the business types (seeded, mapped, grouped), the Gulf (country, place,
+numbers), tags that could alter a query refused; the OpenStreetMap query, the
 element reader, mirrors that throttle; DataForSEO's price, reading and refusals; Serper's paging
 and cost; the import (unassigned even in a round-robin department, source and place fields, the
 four kinds of duplicate, no phone, shared hosts); the run (estimate, who may, the cap, start once,

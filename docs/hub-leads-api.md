@@ -731,7 +731,8 @@ Run = {name, industry, state, districts: [str], provider, department, max_result
   started_at, finished_at, creation, owner, owner_name}
 RunDetail = {...Run, log, leads: [{name, company_name, phone, website, city, stage, owner, why_call}]}   # up to 200
 Prospecting = {providers: [{key, label, paid, available, coverage}], default_department,
-  max_results, max_districts, monthly_cap, month_spend}      # USD
+  max_results, max_districts, monthly_cap, month_spend,      # USD
+  industry_groups: [{group, industries}], districts: {state: [name]}}   # the types by group; Gulf places
 Prospect = {why_call: str | null, signals: {...}, read_on}   # on get_lead's lead, null until read
 ```
 

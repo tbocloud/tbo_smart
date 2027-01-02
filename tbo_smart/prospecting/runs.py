@@ -238,7 +238,7 @@ def execute(doc, log: list[str]) -> None:
 		remaining = cint(doc.max_results) - counts["found"]
 		if remaining <= 0:
 			break
-		place = geo.locate(district, doc.state)
+		place = {**geo.locate(district, doc.state), "state": doc.state}
 		context.district = district
 		found, cost = provider.search(spec, place, remaining, bool(cint(doc.require_phone)))
 		doc.actual_cost = flt(doc.actual_cost) + cost
@@ -246,6 +246,7 @@ def execute(doc, log: list[str]) -> None:
 		log.append(f"{district}: {len(found)} from {provider.key}, {len(inside)} inside the district.")
 		counts["found"] += len(inside)
 		for business in inside:
+			business["phone"] = geo.international(business.get("phone"), doc.state)
 			counts[importer.import_business(business, context)] += 1
 		frappe.db.set_value(
 			RUN,
@@ -351,4 +352,6 @@ def options() -> dict | None:
 		"max_districts": MAX_DISTRICTS,
 		"monthly_cap": flt(setting("prospect_monthly_cap")),
 		"month_spend": round(month_spend(), 4),
+		"industry_groups": mapping.grouped_industries(),
+		"districts": {state: list(names) for state, names in geo.GULF_DISTRICTS.items()},
 	}
