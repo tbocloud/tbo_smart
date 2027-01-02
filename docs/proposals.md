@@ -40,7 +40,7 @@ of their own type, on the same engine: `client-documents.md`. The hub's contract
 
 | Field | |
 | --- | --- |
-| `title`, `lead` (set once), `lead_name`, `template`, `solution_type`, `prepared_by` | `prepared_by` is the person who made it (the cover and our signatory) |
+| `title`, `lead` (set once), `lead_name`, `template`, `solution_type`, `prepared_by` | `prepared_by` is the person who made it (the cover) |
 | `document_type`, `source_document` | Proposal for a proposal; the documents after it (`client-documents.md`) |
 | `status` | Draft, Sent, Viewed, Accepted, Declined, Expired (§5) |
 | `client_profile` | JSON: name, website, about, industry, size, locations, current software, key processes, pain points (§3.1). Required. |
@@ -98,7 +98,7 @@ doesn't fit (off sections are kept, not shown). The part titles show in the cont
 | 20 | Out of Scope | C | Library **Out of Scope** + the modules', and the change-request day rate |
 | 21 | Risks & Mitigation | C | Library **Risk** by rules (conditions; the first three on small projects) |
 | 22 | Terms & Conditions | C | Library **Terms** |
-| 23 | Acceptance & Approval | C | Data: signature boxes for the client and for us; accepting online fills name, email and date |
+| 23 | Acceptance & Approval | C | Data: signature boxes for the client and for us (ours blank, to fill in by hand); accepting online fills the client's name, email and date |
 
 Image and Custom blocks can be added anywhere and stay in the part they are placed in.
 

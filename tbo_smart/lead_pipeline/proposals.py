@@ -1773,7 +1773,6 @@ def page_context(doc, preview: bool = False, pdf: bool = False) -> dict:
 			else None,
 			"accepted": doc.status == ACCEPTED,
 			"our_company": company.company_name,
-			"our_signatory": frappe.utils.get_fullname(doc.prepared_by) if doc.get("prepared_by") else None,
 		},
 		"token": doc.public_token,
 	}
