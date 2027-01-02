@@ -19,6 +19,8 @@
 	.tbo-q table.meta td { vertical-align: top; padding: 0 24px 0 0; }
 	.tbo-q .label { display: block; color: #6b717a; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
 	.tbo-q table.lines { width: 100%; border-collapse: collapse; margin-top: 6px; }
+	/* not repeated on each page: in the PDF it lands on the text of a description that runs over pages */
+	.tbo-q table.lines thead { display: table-row-group; }
 	.tbo-q table.lines th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: #6b717a; border-bottom: 1px solid #d4d8de; padding: 6px 4px; }
 	.tbo-q table.lines td { border-bottom: 1px solid #eceef1; padding: 8px 4px; vertical-align: top; }
 	.tbo-q .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

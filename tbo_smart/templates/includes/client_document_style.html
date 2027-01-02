@@ -338,6 +338,13 @@
 	.pdf td { padding: 2mm 3mm 2mm 0; }
 	.pdf th.num, .pdf td.num { padding-left: 3mm; padding-right: 0; }
 	.pdf td .desc { font-size: 9.5pt; }
+	/* a description's lines, a row each, read as one cell */
+	.pdf tr.runs-on td { padding-bottom: 0; border-bottom: 0; }
+	.pdf tr.run-on td { padding-top: 0; }
+	.pdf tr.run-on .desc { display: inline; }  /* a block here leaves a stray gap on later pages */
+	/* space under the header, repeated with it, so a page that starts inside a description has it too */
+	.pdf tr.head-gap td { height: 2mm; padding: 0; border: 0; }
+	.pdf tr.head-gap-over td { padding-top: 0; }
 	.pdf .totals td { padding: 1.2mm 0; }
 	.pdf .totals tr.grand td { padding-top: 3mm; font-size: 12pt; }
 	.pdf .words { font-size: 9.5pt; }

@@ -713,7 +713,10 @@ class TestClientPage(ProposalTestCase):
 		quotation = frappe.db.get_value(p.DOCTYPE, name, "quotation")
 		frappe.db.set_value("Quotation Item", {"parent": quotation}, "description", "- Setup\n- SEO")
 		html = p.render_html(frappe.get_doc(p.DOCTYPE, name), pdf=True)
-		self.assertIn('<span class="desc">- Setup\n- SEO</span>', html)
+		# a row per line in the PDF (a row can't split over pages there), one text on the web page
+		self.assertRegex(html, r'(?s)<span class="desc">- Setup</span>.*<tr class="run-on">.*>- SEO</span>')
+		web = p.render_html(frappe.get_doc(p.DOCTYPE, name))
+		self.assertIn('<span class="desc">- Setup\n- SEO</span>', web)
 		self.assertIn("td .item, td .desc { white-space: pre-line; }", html)
 
 	def test_an_expired_price_cant_be_accepted(self):
