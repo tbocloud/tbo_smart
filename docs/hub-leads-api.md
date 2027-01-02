@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.70
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.71
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -1406,13 +1406,15 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
 ```
 {currency, company, year_start,          # the financial year's first day (1 April if no Fiscal Year)
  access: {salaries},
- ledger: [{month, account, cost_center, root_type, amount}],   # year_start to to_date
- period_ledger: [{account, cost_center, root_type, amount}],   # from_date to to_date
+ ledger: [{month, account, cost_center, root_type, amount,
+   invoice_cost_center?, customer?, lead?}],                  # year_start to to_date
+ period_ledger: [{account, cost_center, root_type, amount,
+   invoice_cost_center?, customer?, lead?}],                  # from_date to to_date
  accounts: [{name, account_name, parent_account, root_type, account_type}],
  cost_centers: [{name, cost_center_name, parent_cost_center, is_group}],
  quotations: [{name, customer, customer_name, date, amount, status, lead_department, lead_type}],
  invoices: [{name, customer, customer_name, posting_date, due_date, net, total, outstanding,
-   status, cost_center}],
+   status, cost_center, item_cost_centers, lead}],
  collected,
  expense_entries: [{date, voucher_type, voucher_no, account, cost_center, party, party_name,
    remarks, amount, payment, grouped?}], # payment: Paid, Unpaid or Overdue
@@ -1427,11 +1429,15 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
 - `ledger`/`period_ledger`: submitted GL Entries on Income and Expense accounts, grouped by
   account and cost center; income is credit less debit, expense debit less credit (sales tax,
   GST or VAT, is a liability, so never in them; supplier bills, payroll and claims are all in the expense).
+  Income booked by a Sales Invoice also carries the invoice's own `invoice_cost_center`, its
+  `customer` and the `lead` the customer came from (`Customer.lead_name`), so the hub puts it in
+  the same department as the invoice when its lines' cost center names none.
 - `quotations`: submitted, by transaction date, `amount` before tax (`base_net_total`). The
   lead's `tbo_department` and `tbo_lead_type` come from the quotation's own lead, or the lead its
   customer came from (`Customer.lead_name`); null if neither.
 - `invoices`: the period's submitted Sales Invoices (no returns), before tax (`net`) and with it
-  (`total`); `outstanding` is what is owed on each now.
+  (`total`); `outstanding` is what is owed on each now; `item_cost_centers` are its items' cost
+  centers and `lead` the lead its customer came from.
 - `receivables` and `payables` are per invoice and bill, as on `to_date` (the Payment Ledger up
   to that day, as §2.37), each with its due date, so the hub ages each in its own band.
 - `expense_entries`: the period's expense lines, one row a voucher, account and cost center.
@@ -1774,6 +1780,10 @@ access, the period before without the year; HR alone gets none.
 
 ## Changelog
 
+- **v1.71 (2027-01-02):** `get_finance_director_report` (§2.37b): income from a sales invoice
+  carries the invoice's cost center, customer and lead, and invoices their items' cost centers
+  and their customer's lead, so
+  the hub puts an invoice's revenue in the same department as the invoice.
 - **v1.70 (2027-01-02):** `get_finance_director_report` (§2.37b): the rows for the hub's Finance
   report laid out as the Finance Director's slides.
 - **v1.69 (2026-12-30):** `get_hr_file` serves an employee's photo sent from the mobile app, which
