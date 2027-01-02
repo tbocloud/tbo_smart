@@ -1,4 +1,4 @@
-# Hub leads API (`tbo_smart.api.hub_leads`), v1.68
+# Hub leads API (`tbo_smart.api.hub_leads`), v1.70
 
 **Status:** built 2026-10-16. The TBO Support hub's lead page (tbocloud/helpdesk) shows and edits
 tboindia's leads through these methods. The leads are ERPNext's own **Lead**
@@ -1395,6 +1395,53 @@ sales role (`acting_as(acting_user, allowed_roles)`); anyone else is refused (40
 - `cash_flow` reads the GL of the company's Bank and Cash accounts: `opening` before
   `from_date`, `inflow` (debits) and `outflow` (credits) in the period, `closing` after.
 
+### 2.37b Finance Director report (`tbo_smart.api.hub_reports.get_finance_director_report`)
+
+- **`get_finance_director_report(from_date, to_date, series=1)`** (GET; at most a year): the rows
+  the hub's Finance report lays out as the Finance Director's slides (helpdesk
+  `docs/finance-monthly-report.md`). Same company, currency and access as §2.37. `series=0`
+  leaves out the year (`ledger` empty, quotations only from `from_date`): the hub asks the
+  period before with it.
+
+```
+{currency, company, year_start,          # the financial year's first day (1 April if no Fiscal Year)
+ access: {salaries},
+ ledger: [{month, account, cost_center, root_type, amount}],   # year_start to to_date
+ period_ledger: [{account, cost_center, root_type, amount}],   # from_date to to_date
+ accounts: [{name, account_name, parent_account, root_type, account_type}],
+ cost_centers: [{name, cost_center_name, parent_cost_center, is_group}],
+ quotations: [{name, customer, customer_name, date, amount, status, lead_department, lead_type}],
+ invoices: [{name, customer, customer_name, posting_date, due_date, net, total, outstanding,
+   status, cost_center}],
+ collected,
+ expense_entries: [{date, voucher_type, voucher_no, account, cost_center, party, party_name,
+   remarks, amount, payment}],           # payment: Paid, Unpaid or Overdue
+ receivables: [{invoice, customer, customer_name, due_date, outstanding}],
+ payables: [{supplier, supplier_name, invoice, bill_no, posting_date, due_date, outstanding}],
+ cash_flow: {inflow, outflow, net, opening, closing, by_account: [{account, opening, closing}]}}
+```
+
+- This sends rows; the hub adds them up and names the departments (ERP, Digital Marketing,
+  Common, from cost centers and lead departments) and the expense types (from the accounts), so
+  both can change without a release here.
+- `ledger`/`period_ledger`: submitted GL Entries on Income and Expense accounts, grouped by
+  account and cost center; income is credit less debit, expense debit less credit (GST is a
+  liability, so never in them; supplier bills, payroll and claims are all in the expense).
+- `quotations`: submitted, by transaction date, `amount` before tax (`base_net_total`). The
+  lead's `tbo_department` and `tbo_lead_type` come from the quotation's own lead, or the lead its
+  customer came from (`Customer.lead_name`); null if neither.
+- `invoices`: the period's submitted Sales Invoices (no returns), before tax (`net`) and with it
+  (`total`); `outstanding` is what is owed on each now.
+- `receivables` and `payables` are per invoice and bill, as on `to_date` (the Payment Ledger up
+  to that day, as §2.37), each with its due date, so the hub ages each in its own band.
+- `expense_entries`: the period's expense lines, one row a voucher, account and cost center.
+  `payment`: a Purchase Invoice by what is still owed on it (Overdue past its due date), an
+  Expense Claim Paid when its status is, any other voucher Paid when it credits a bank or cash
+  account, else Unpaid.
+- `cash_flow` is §2.37's, but vouchers touching only the company's own bank and cash accounts
+  (moving money between them) are neither `inflow` nor `outflow`; each account's opening and
+  closing stay as booked.
+
 ### 2.38 Project payments (`tbo_smart.api.hub_reports.get_project_finance`)
 
 - **`get_project_finance(hub_projects)`** (GET; `hub_projects` a JSON list of hub Project
@@ -1714,12 +1761,17 @@ without a sales role isn't acted for.
 reason), attendance, salaries and project quotations; an HR User the reasons but no salaries; a
 salesperson nothing; a period backwards is refused; a leave running past the month counts only
 its days inside; a System Manager gets the Finance month, the
-named company's when the call names one; HR alone does not.
+named company's when the call names one; HR alone does not. The Finance Director rows: revenue
+and expense from the books by account and cost center, a quotation's lead department before tax,
+what clients owe per invoice with its due date, a rent paid from the bank is Paid, a transfer to
+petty cash is neither in nor out, the period before without the year; HR alone gets none.
 
 `tbo_smart/tests/test_lead_bank.py`: see `lead-bank.md` §9.
 
 ## Changelog
 
+- **v1.70 (2027-01-02):** `get_finance_director_report` (§2.37b): the rows for the hub's Finance
+  report laid out as the Finance Director's slides.
 - **v1.69 (2026-12-30):** `get_hr_file` serves an employee's photo sent from the mobile app, which
   was refused as it is attached to its photo request (§2.39).
 - **v1.68 (2026-12-30):** `create_lead_customer`, and the lead's `customer` and

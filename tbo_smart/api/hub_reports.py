@@ -16,7 +16,7 @@ import erpnext
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Sum
-from frappe.utils import date_diff, flt, getdate, month_diff
+from frappe.utils import cint, date_diff, flt, getdate, month_diff
 
 from tbo_smart.api.finance.receivables import BUCKETS, bucket_for
 from tbo_smart.api.hub_leads import acting_as
@@ -423,6 +423,28 @@ def get_finance_report(from_date: str, to_date: str, acting_user: str | None = N
 		if not company:
 			frappe.throw(_("Set a default company first."), frappe.ValidationError)
 		return FinanceMonth(company, start, end, bool(roles & FINANCE_SALARY_ROLES)).report()
+
+
+@frappe.whitelist()
+def get_finance_director_report(
+	from_date: str, to_date: str, series: int | str = 1, acting_user: str | None = None
+) -> dict:
+	"""The Finance Director report's rows (§2.37b, api/finance/director.py): the period's, and
+	with `series` the financial year's till its end, for finance users and System Managers, in
+	the company the call keeps to."""
+	from tbo_smart.api.finance.director import FinanceDirector
+
+	with acting_as(acting_user, set(get_crm_roles()) | {"System Manager"}) as user:
+		roles = set(frappe.get_roles(user))
+		if not (is_finance_user(user) or "System Manager" in roles):
+			frappe.throw(_("The Finance report is for finance users."), frappe.PermissionError)
+		start, end = period(from_date, to_date)
+		company = company_scope.current() or erpnext.get_default_company()
+		if not company:
+			frappe.throw(_("Set a default company first."), frappe.ValidationError)
+		return FinanceDirector(
+			company, start, end, bool(roles & FINANCE_SALARY_ROLES), series=bool(cint(series))
+		).report()
 
 
 class FinanceMonth:
