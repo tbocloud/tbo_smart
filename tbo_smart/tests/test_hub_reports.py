@@ -423,6 +423,60 @@ class TestFinanceDirector(FrappeTestCase):
 		self.assertAlmostEqual(with_transfers["outflow"] - without["outflow"], moved_out)
 		self.assertAlmostEqual(without["closing"], with_transfers["closing"])
 
+	def test_a_salary_booked_per_person_is_added_up_without_salary_access(self):
+		from tbo_smart.api.finance.director import FinanceDirector
+
+		frappe.set_user("Administrator")
+		abbr = frappe.get_cached_value("Company", self.company, "abbr")
+		salaries = f"TBO Director Salaries - {abbr}"
+		if not frappe.db.exists("Account", salaries):
+			frappe.get_doc(
+				{
+					"doctype": "Account",
+					"account_name": "TBO Director Salaries",
+					"company": self.company,
+					"parent_account": frappe.db.get_value("Account", self.expense_account, "parent_account"),
+					"root_type": "Expense",
+					"report_type": "Profit and Loss",
+				}
+			).insert(ignore_permissions=True)
+		if not frappe.db.exists("Salary Component", "TBO Director Basic"):
+			frappe.get_doc(
+				{
+					"doctype": "Salary Component",
+					"salary_component": "TBO Director Basic",
+					"salary_component_abbr": "TDB",
+					"type": "Earning",
+					"accounts": [{"company": self.company, "account": salaries}],
+				}
+			).insert(ignore_permissions=True)
+		for name, amount in (("Salary for Ann", 30000), ("Salary for Ben", 20000)):
+			self.journal(
+				[
+					{
+						"account": salaries,
+						"debit_in_account_currency": amount,
+						"cost_center": self.cost_center,
+					},
+					{"account": self.bank, "credit_in_account_currency": amount},
+				],
+				name,
+			)
+
+		def lines(see_salaries):
+			director = FinanceDirector(self.company, self.start, self.end, see_salaries)
+			return [row for row in director.expense_entries() if row["account"] == salaries]
+
+		self.assertEqual(sorted(row["remarks"] for row in lines(True)), ["Salary for Ann", "Salary for Ben"])
+		[together] = lines(False)
+		self.assertEqual((together["amount"], together["grouped"]), (50000, 2))
+		self.assertEqual(
+			(together["voucher_no"], together["remarks"], together["party_name"]), (None, "", None)
+		)
+		# the rent is not a salary: it stays as booked
+		director = FinanceDirector(self.company, self.start, self.end, False)
+		self.assertTrue(any(row["voucher_no"] == self.rent for row in director.expense_entries()))
+
 	def test_the_period_before_is_asked_without_the_year(self):
 		data = self.report(series=0)
 		self.assertEqual(data["ledger"], [])
