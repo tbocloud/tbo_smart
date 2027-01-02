@@ -16,6 +16,7 @@ from frappe.utils import flt, getdate, today
 
 from tbo_smart.lead_pipeline.dashboard import company_currency
 from tbo_smart.lead_pipeline.money import (
+	expected_quotations,
 	invoice_lines,
 	invoice_outstanding,
 	invoice_payments,
@@ -42,6 +43,14 @@ def lead_billing(lead: str) -> dict | None:
 	add_details(invoices, lines)
 	ordered = flt(sum(flt(row.base_grand_total) for row in orders.values()), 2)
 	invoiced = flt(sum(row["amount"] for row in invoices), 2)
+	# another proposal's quotation, still without an order of its own
+	not_ordered = (
+		sum(
+			flt(row.base_grand_total) for row in expected_quotations(Lead.name == lead, Lead, orders).values()
+		)
+		if orders
+		else 0
+	)
 	return {
 		"currency": company_currency(),
 		"quoted": quoted,
@@ -54,8 +63,8 @@ def lead_billing(lead: str) -> dict | None:
 		),
 		"outstanding": flt(sum(row["outstanding"] for row in invoices), 2),
 		"overdue": flt(sum(row["outstanding"] for row in invoices if row["overdue"]), 2),
-		# the order's value once there is one, else the quotation's
-		"to_invoice": flt(max((ordered or quoted) - invoiced, 0), 2),
+		# the orders' value and the quotations not ordered yet; without an order, all that is quoted
+		"to_invoice": flt(max((ordered + not_ordered if orders else quoted) - invoiced, 0), 2),
 		"orders": sorted(orders),
 		"invoices": invoices,
 	}

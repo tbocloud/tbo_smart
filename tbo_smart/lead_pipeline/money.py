@@ -18,11 +18,12 @@ Where the money is read from (ERPNext v15):
   The received amount settles the order's splits in due order.
 - **Received on a quotation** (a lead without an order): what the lead's invoices made by hand
   (`manual_lines`) have been paid, settling its splits the same way. With an order they are left
-  aside: nothing says the invoice bills the order.
+  aside: nothing says the invoice bills the order. With several quotations the oldest is
+  settled first.
 - **Splits:** an order's payment schedule; ERPNext doesn't carry a quotation's payment terms
   to its order (`field_no_map`), so an order with only ERPNext's filler row takes its
-  quotation's schedule as shares of the order's total. A lead without an order has its latest
-  quotation's (sent, with the client or accepted). A schedule ERPNext made up itself (one 100% row with no
+  quotation's schedule as shares of the order's total. A quotation not ordered yet has its own
+  (the latest version, with the client or accepted; a lead may have several proposals). A schedule ERPNext made up itself (one 100% row with no
   payment term) says nothing about the splits, so the proposal's Payment Terms milestones
   ("Advance on signing | 30%") are used, as the share of the total with no date; without them
   the whole amount is one split (dated on an order, undated on a quotation).
@@ -96,20 +97,26 @@ class ProposalMoney(LeadOverview):
 
 	def sent_proposals(self) -> dict:
 		"""Leads a proposal went to in the period (`sent_leads`), each once, and the value of
-		the quotations sent in it, each lead at the last one sent."""
+		the quotations sent in it: each of a lead's (it may have several proposals) at the last
+		version sent."""
 		Quotation = self.Quotation
 		rows = (
 			self.quotation_query()
-			.select(Quotation.tbo_lead, Quotation.base_grand_total, Quotation.tbo_sent_on)
+			.select(
+				Quotation.name,
+				Quotation.tbo_quote_family,
+				Quotation.tbo_lead,
+				Quotation.base_grand_total,
+			)
 			.where((Quotation.docstatus != 2) & self.in_range(Quotation.tbo_sent_on) & self.lead_criterion())
 			.orderby(Quotation.tbo_sent_on)
 		).run(as_dict=True)
-		last = {row.tbo_lead: flt(row.base_grand_total) for row in rows}
+		last = {row.tbo_quote_family or row.name: flt(row.base_grand_total) for row in rows}
 		sent = self.sent_leads()
 		return {
 			"count": len(sent),
 			"value": flt(sum(last.values()), 2),
-			"unpriced": len(sent - set(last)),
+			"unpriced": len(sent - {row.tbo_lead for row in rows}),
 		}
 
 	# ---------- orders and receipts ----------
@@ -229,10 +236,12 @@ class ProposalMoney(LeadOverview):
 	# ---------- the splits ----------
 
 	def splits(self, orders: dict, by_hand: dict) -> list[dict]:
-		"""Every payment split still being paid of the scope's orders, and of the latest quotation
-		of each lead without an order (settled by `by_hand`, `received_by_hand`), by due date
-		(undated last)."""
-		quotes = self.expected_quotations(exclude={row.lead for row in orders.values()})
+		"""Every payment split still being paid of the scope's orders, and of the quotations not
+		ordered yet (`expected_quotations`; on a lead without an order settled by `by_hand`,
+		`received_by_hand`, the oldest first), by due date (undated last)."""
+		quotes = expected_quotations(self.lead_criterion(), self.Lead, orders)
+		with_order = {row.lead for row in orders.values()}
+		by_hand = {lead: amount for lead, amount in by_hand.items() if lead not in with_order}
 		sources = self.order_quotations(list(orders))
 		schedules = self.schedules(list(orders) + list(quotes) + list(sources.values()))
 		milestones = self.milestones(list(quotes) + list(sources.values()))
@@ -255,6 +264,8 @@ class ProposalMoney(LeadOverview):
 				QUOTATION, name, quote.base_grand_total, schedules.get(name, []), milestones.get(name, [])
 			)
 			settle(splits, by_hand.get(quote.lead, 0.0))
+			# what is left settles the lead's next quotation
+			by_hand[quote.lead] = by_hand.get(quote.lead, 0.0) - sum(row["received"] for row in splits)
 			if any(row["outstanding"] > TOLERANCE for row in splits):
 				rows += [
 					{**row, "lead": quote.lead, "quote_status": quote.tbo_quote_status} for row in splits
@@ -265,33 +276,6 @@ class ProposalMoney(LeadOverview):
 		return sorted(
 			rows, key=lambda row: (row["due_date"] or getdate("2999-12-31"), row["lead"], row["idx"])
 		)
-
-	def expected_quotations(self, exclude: set) -> dict:
-		"""{quotation: row} of each lead's newest latest-revision quotation that is with the client
-		or accepted, for the leads without an order."""
-		Quotation = self.Quotation
-		rows = (
-			self.quotation_query()
-			.select(
-				Quotation.name,
-				Quotation.tbo_lead.as_("lead"),
-				Quotation.base_grand_total,
-				Quotation.tbo_quote_status,
-			)
-			.where(
-				(Quotation.docstatus == 1)
-				& (Quotation.tbo_is_latest == 1)
-				& Quotation.tbo_quote_status.isin(EXPECTED_QUOTES)
-				& self.lead_criterion()
-			)
-			.orderby(Quotation.creation, order=frappe.qb.desc)
-		).run(as_dict=True)
-		found, seen = {}, set(exclude)
-		for row in rows:
-			if row.lead not in seen:
-				seen.add(row.lead)
-				found[row.name] = row
-		return found
 
 	def schedules(self, parents: list[str]) -> dict:
 		"""{order or quotation: its payment schedule rows, in order}."""
@@ -510,6 +494,61 @@ def orders_of(criterion, Lead) -> dict:
 		.where((Order.docstatus == 1) & criterion)
 	).run(as_dict=True)
 	return {row.name: row for row in (*by_quote, *by_deal)}
+
+
+def expected_quotations(criterion, Lead, orders: dict) -> dict:
+	"""{quotation: its row and lead}, oldest first: the latest version of every quotation with the
+	client or accepted that has no order yet, for the leads `criterion` (over `Lead`) picks.
+	`orders`: theirs (`orders_of`). An order typed by hand names no quotation, so nothing says which
+	it covers: none of that lead's is expected."""
+	Quotation = frappe.qb.DocType(QUOTATION)
+	rows = (
+		frappe.qb.from_(Quotation)
+		.join(Lead)
+		.on(Lead.name == Quotation[LEAD_LINK])
+		.select(
+			Quotation.name,
+			Quotation.tbo_quote_family,
+			Quotation[LEAD_LINK].as_("lead"),
+			Quotation.base_grand_total,
+			Quotation.tbo_quote_status,
+		)
+		.where(
+			(Quotation.docstatus == 1)
+			& (Quotation.tbo_is_latest == 1)
+			& Quotation.tbo_quote_status.isin(EXPECTED_QUOTES)
+			& criterion
+		)
+		.orderby(Quotation.creation)
+	).run(as_dict=True)
+	families, unnamed = ordered_families(orders)
+	return {
+		row.name: row
+		for row in rows
+		if row.lead not in unnamed and (row.tbo_quote_family or row.name) not in families
+	}
+
+
+def ordered_families(orders: dict) -> tuple[set, set]:
+	"""(the quotations these orders were made from, as their family: any version of it; the leads
+	with an order that names no quotation)."""
+	if not orders:
+		return set(), set()
+	Item = frappe.qb.DocType("Sales Order Item")
+	Quotation = frappe.qb.DocType(QUOTATION)
+	rows = (
+		frappe.qb.from_(Item)
+		.join(Quotation)
+		.on(Quotation.name == Item.prevdoc_docname)
+		.select(Item.parent, Quotation.name, Quotation.tbo_quote_family)
+		.distinct()
+		.where(Item.parent.isin(list(orders)))
+	).run(as_dict=True)
+	named = {row.parent for row in rows}
+	return (
+		{row.tbo_quote_family or row.name for row in rows},
+		{order.lead for name, order in orders.items() if name not in named},
+	)
 
 
 def invoice_lines(orders: list[str]) -> list:
